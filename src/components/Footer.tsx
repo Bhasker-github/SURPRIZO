@@ -1,8 +1,14 @@
+"use client";
+
 import React from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Film, Mail, Phone, MapPin, Shield } from "lucide-react";
 
 export function Footer() {
+  const pathname = usePathname();
+  if (pathname === "/auth") return null;
+
   return (
     <footer className="border-t border-white/10 bg-[#050608] text-slate-300">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">

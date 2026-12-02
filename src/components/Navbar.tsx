@@ -120,6 +120,7 @@ export function Navbar() {
 
     localStorage.removeItem("surprizo_demo_user");
     localStorage.removeItem("surprizo_account_id");
+    document.cookie = "surprizo_demo_session=; Path=/; Max-Age=0; SameSite=Lax";
     setRole(null);
     setMobileOpen(false);
     window.location.assign("/");
@@ -135,6 +136,8 @@ export function Navbar() {
       : []),
     ...(role === "network" ? [{ href: "/network", label: "Network Monitor" }] : []),
   ];
+
+  if (pathname === "/auth") return null;
 
   return (
     <header className="fixed top-0 inset-x-0 z-50 border-b border-white/10 bg-[#06070a]/80 backdrop-blur-xl">

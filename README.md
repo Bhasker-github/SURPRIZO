@@ -22,7 +22,7 @@ surprizo/
     │   ├── venues/page.tsx       # Demo Venue Marketplace (City & Category filters)
     │   ├── venues/[id]/page.tsx  # Venue Detail & Screen Specs
     │   ├── book/page.tsx         # 9-Step Booking Workflow & INR Breakdown
-    │   ├── auth/page.tsx         # Supabase Auth (Email + Google)
+    │   ├── auth/page.tsx         # Supabase Phone OTP and Google authentication
     │   ├── dashboard/page.tsx    # Customer Dashboard (Drafts, Bookings, Receipts)
     │   ├── admin/page.tsx        # Admin Console (KPIs, Approvals, Moderation)
     │   └── api/payments/
@@ -47,16 +47,24 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`. Without Supabase/Razorpay keys, SURPRIZO automatically runs in **Demo Mode** with clearly labelled demo venues and test-mode booking flows.
+Open `http://localhost:3000`. Demo venues and test-mode booking flows are labelled as such. Sign-in requires Supabase configuration; phone OTP additionally requires an SMS provider, and Google sign-in requires Google OAuth credentials. Without a verified Supabase session, protected pages remain unavailable.
+
+The first page is the sign-in/sign-up screen. All application pages require a Supabase-verified session; there is no demo sign-in bypass.
 
 ## 2. Supabase Setup
 
 1. Create a new project at [supabase.com](https://supabase.com).
 2. Open **SQL Editor** and run `supabase/schema.sql`.
 3. Run `supabase/migrations/20261203000000_role_access_and_activity.sql` to enable role controls and the private activity monitor.
-4. Create a **private** storage bucket named `surprise-media`.
-5. Add your Supabase Project URL and Anon Key to `.env.local`. Never expose a Service Role Key in browser code.
-6. Enable Email and, if needed, Google under **Authentication → Providers**. Add `https://<your-vercel-domain>/auth/callback` to the allowed redirect URLs.
+4. Run `supabase/migrations/20261203010000_phone_otp_profile.sql` so verified phone numbers are saved in new account profiles.
+5. Create a **private** storage bucket named `surprise-media`.
+6. Add your Supabase Project URL and Anon Key to `.env.local`. Never expose a Service Role Key in browser code.
+7. Enable **Phone** under **Authentication → Providers** and configure an SMS provider under **Authentication → SMS provider**. Supabase sends the sign-in OTP through this provider; SMS delivery may incur provider charges.
+8. To enable Google sign-in, create a **Web application** OAuth client in [Google Auth Platform](https://console.cloud.google.com/auth/clients). Add your app origins (for example `http://localhost:3000` and `https://<your-vercel-domain>`) as authorized JavaScript origins. Add the Supabase callback URL shown on **Authentication → Providers → Google** as an authorized redirect URI in Google.
+9. Paste the Google OAuth Client ID and Client Secret into **Authentication → Providers → Google** in Supabase, then enable and save the provider. Keep the client secret in Supabase; do not put it in `.env.local`, browser code, or source control.
+10. In **Authentication → URL Configuration**, set the Site URL to your production app URL and allow redirect URLs for `http://localhost:3000/auth/callback` and `https://<your-vercel-domain>/auth/callback` (include each deployed domain you use).
+
+Users can continue with Google or use the phone flow: enter a phone number in international format (for example `+919876543210`), request an SMS OTP, then verify the 6-digit code. Phone registration asks for a full name and always creates a Customer account. Google sign-in can create a Supabase account when provider sign-ups are enabled. All new accounts receive the Customer role; staff roles are assigned privately.
 
 ### Roles and staff access
 

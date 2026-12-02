@@ -1,13 +1,35 @@
 import { NextRequest, NextResponse } from "next/server";
 import Razorpay from "razorpay";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { isSupabaseConfigured } from "@/lib/supabase/client";
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const { amountInr, bookingReference } = body;
 
-    if (!amountInr || amountInr <= 0) {
+    if (
+      typeof amountInr !== "number" ||
+      !Number.isInteger(amountInr) ||
+      amountInr <= 0 ||
+      typeof bookingReference !== "string" ||
+      bookingReference.length < 1 ||
+      bookingReference.length > 64
+    ) {
       return NextResponse.json({ error: "Invalid INR amount" }, { status: 400 });
+    }
+
+    let supabase: Awaited<ReturnType<typeof createServerSupabaseClient>> | null = null;
+    if (isSupabaseConfigured()) {
+      supabase = await createServerSupabaseClient();
+      const {
+        data: { user },
+        error,
+      } = await supabase.auth.getUser();
+
+      if (error || !user) {
+        return NextResponse.json({ error: "Please sign in before starting checkout." }, { status: 401 });
+      }
     }
 
     const keyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
@@ -30,6 +52,22 @@ export async function POST(req: NextRequest) {
       currency: "INR",
       receipt: bookingReference || `rcpt_${Date.now()}`,
     });
+
+    if (supabase) {
+      const { error } = await supabase.rpc("record_user_activity", {
+        p_event_type: "checkout_started",
+        p_booking_reference: bookingReference,
+        p_amount_inr: amountInr,
+      });
+
+      if (error) {
+        console.error("Unable to record checkout activity:", error);
+        return NextResponse.json(
+          { error: "Checkout activity could not be recorded." },
+          { status: 500 }
+        );
+      }
+    }
 
     return NextResponse.json({
       demoMode: false,

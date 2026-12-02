@@ -53,9 +53,28 @@ Open `http://localhost:3000`. Without Supabase/Razorpay keys, SURPRIZO automatic
 
 1. Create a new project at [supabase.com](https://supabase.com).
 2. Open **SQL Editor** and run `supabase/schema.sql`.
-3. Create a **private** storage bucket named `surprise-media`.
-4. Copy your Project URL, Anon Key, and Service Role Key into `.env.local`.
-5. Enable Email & Google providers under **Authentication → Providers**.
+3. Run `supabase/migrations/20261203000000_role_access_and_activity.sql` to enable role controls and the private activity monitor.
+4. Create a **private** storage bucket named `surprise-media`.
+5. Add your Supabase Project URL and Anon Key to `.env.local`. Never expose a Service Role Key in browser code.
+6. Enable Email and, if needed, Google under **Authentication → Providers**. Add `https://<your-vercel-domain>/auth/callback` to the allowed redirect URLs.
+
+### Roles and staff access
+
+- Public registration always creates a **Customer** account. People cannot choose or elevate their own role.
+- **Admin** can review registered account emails, bookings, payment status, and assign Customer, Network, or Admin roles. Admins cannot change their own role, and the last Admin cannot be demoted.
+- **Network** can view account email/name and recent successful sign-ins, checkout starts, and user-initiated payment cancellations. The monitor does not expose passwords, card information, payment signatures, or API secrets. A cancellation entry records the user's action; it does not mean a refund was processed.
+- The activity log starts after the migration is installed; it does not include events from before setup.
+- The current studio drafts and demo bookings are stored in account-scoped browser storage; they do not sync across devices or represent gateway-confirmed transactions. Supabase RLS protects records written to the database. Real payment cancellation status requires a Razorpay webhook and persisted bookings.
+
+To establish the first Admin, create and verify your own account, then run this once in the Supabase SQL Editor, replacing the email:
+
+```sql
+UPDATE public.profiles
+SET role = 'admin'
+WHERE lower(email) = lower('you@example.com');
+```
+
+After adding `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in Vercel Project Settings, redeploy. Without Supabase, the site remains in demo mode: demo accounts are customer-only, staff pages stay protected, and activity is not persisted.
 
 ## 3. Razorpay Integration (Test Mode)
 

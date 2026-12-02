@@ -1,122 +1,120 @@
-"use client";
+import AdminConsole, {
+  AdminAccount,
+  AdminBooking,
+  AdminPayment,
+  AdminProject,
+  AdminVenue,
+} from "./AdminConsole";
+import { requireAccountRole } from "@/lib/auth/roles";
 
-import React, { useState } from "react";
-import {
-  Users,
-  CalendarCheck,
-  IndianRupee,
-  Clock,
-  ShieldAlert,
-  CheckCircle2,
-  XCircle,
-} from "lucide-react";
-import { INITIAL_DEMO_BOOKINGS, DEMO_VENUES } from "@/lib/demo-data";
-import { BookingRecord } from "@/lib/types";
+export default async function AdminDashboardPage() {
+  const { supabase, profile } = await requireAccountRole(["admin"]);
+  const [accountsResult, bookingsResult, paymentsResult, projectsResult, venuesResult] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("id, email, full_name, phone, city, role, created_at")
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("bookings")
+      .select("id, booking_reference, user_id, status, total_amount_inr, created_at, slot_date, slot_time")
+      .order("created_at", { ascending: false })
+      .limit(500),
+    supabase
+      .from("payments")
+      .select("id, user_id, booking_id, status, refund_status, amount_inr, created_at")
+      .order("created_at", { ascending: false })
+      .limit(500),
+    supabase
+      .from("surprise_projects")
+      .select("id, user_id, title, receiver_name, status, created_at")
+      .order("created_at", { ascending: false })
+      .limit(500),
+    supabase
+      .from("venues")
+      .select("id, name, city, category, is_active")
+      .order("name", { ascending: true })
+      .limit(500),
+  ]);
 
-export default function AdminDashboardPage() {
-  const [bookings, setBookings] = useState<BookingRecord[]>(INITIAL_DEMO_BOOKINGS);
+  if (accountsResult.error) {
+    throw new Error(`Unable to load account list: ${accountsResult.error.message}`);
+  }
+  if (bookingsResult.error) {
+    throw new Error(`Unable to load bookings: ${bookingsResult.error.message}`);
+  }
+  if (paymentsResult.error) {
+    throw new Error(`Unable to load payment records: ${paymentsResult.error.message}`);
+  }
+  if (projectsResult.error) {
+    throw new Error(`Unable to load surprise projects: ${projectsResult.error.message}`);
+  }
+  if (venuesResult.error) {
+    throw new Error(`Unable to load venues: ${venuesResult.error.message}`);
+  }
 
-  const updateStatus = (id: string, status: BookingRecord["status"]) => {
-    setBookings((prev) => prev.map((b) => (b.id === id ? { ...b, status } : b)));
-  };
+  const accounts: AdminAccount[] = (accountsResult.data || []).map((account) => ({
+    id: account.id,
+    email: account.email || "",
+    fullName: account.full_name || "",
+    phone: account.phone || "",
+    city: account.city || "",
+    role: account.role,
+    createdAt: account.created_at,
+  }));
+  const bookings: AdminBooking[] = (bookingsResult.data || []).map((booking) => ({
+    id: booking.id,
+    bookingReference: booking.booking_reference,
+    userId: booking.user_id,
+    status: booking.status,
+    totalAmountInr: booking.total_amount_inr,
+    createdAt: booking.created_at,
+    slotDate: booking.slot_date,
+    slotTime: booking.slot_time,
+  }));
+  const payments: AdminPayment[] = (paymentsResult.data || []).map((payment) => ({
+    id: payment.id,
+    userId: payment.user_id,
+    bookingId: payment.booking_id,
+    status: payment.status,
+    refundStatus: payment.refund_status || "none",
+    amountInr: payment.amount_inr,
+    createdAt: payment.created_at,
+  }));
+  const projects: AdminProject[] = (projectsResult.data || []).map((project) => ({
+    id: project.id,
+    userId: project.user_id,
+    title: project.title,
+    receiverName: project.receiver_name,
+    status: project.status,
+    createdAt: project.created_at,
+  }));
+  const venues: AdminVenue[] = (venuesResult.data || []).map((venue) => ({
+    id: venue.id,
+    name: venue.name,
+    city: venue.city,
+    category: venue.category,
+    isActive: venue.is_active,
+  }));
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <span className="text-xs font-semibold uppercase tracking-[0.2em] text-amber-400">
-            Role-Based Access Control (Admin)
-          </span>
-          <h1 className="text-3xl font-bold mt-1">SURPRIZO Admin Console</h1>
-        </div>
-        <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-500/15 border border-amber-500/30 text-xs text-amber-200">
-          <ShieldAlert className="w-4 h-4" />
-          Demo Admin View — Protected by Supabase RLS in production
-        </div>
+      <div>
+        <span className="text-xs font-semibold uppercase tracking-[0.2em] text-amber-400">
+          Administrator
+        </span>
+        <h1 className="text-3xl font-bold mt-1">SURPRIZO Admin Console</h1>
+        <p className="mt-2 text-sm text-slate-400">
+          Manage account access and review platform booking and payment records.
+        </p>
       </div>
-
-      {/* KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        {[
-          { label: "Total Customers", value: "1,248", icon: Users, color: "text-blue-400" },
-          { label: "Total Bookings", value: String(bookings.length), icon: CalendarCheck, color: "text-purple-400" },
-          { label: "Test Revenue (INR)", value: "₹7,669", icon: IndianRupee, color: "text-amber-400" },
-          { label: "Pending Moderation", value: "1", icon: Clock, color: "text-rose-400" },
-        ].map((kpi) => (
-          <div key={kpi.label} className="glass-card rounded-2xl p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs text-slate-400">{kpi.label}</p>
-              <p className="text-2xl font-bold text-white mt-1">{kpi.value}</p>
-            </div>
-            <kpi.icon className={`w-7 h-7 ${kpi.color}`} />
-          </div>
-        ))}
-      </div>
-
-      {/* Booking Approval & Media Moderation */}
-      <div className="glass-card rounded-2xl p-6 space-y-4">
-        <h2 className="text-lg font-semibold">Booking Approval & Media Moderation</h2>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-white/10 text-xs text-slate-400">
-                <th className="pb-3">Reference</th>
-                <th className="pb-3">Surprise</th>
-                <th className="pb-3">Venue & Slot</th>
-                <th className="pb-3">Amount</th>
-                <th className="pb-3">Status</th>
-                <th className="pb-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/5">
-              {bookings.map((b) => (
-                <tr key={b.id}>
-                  <td className="py-3.5 font-mono text-xs text-amber-400">{b.bookingReference}</td>
-                  <td className="py-3.5 text-white font-medium">{b.projectTitle}</td>
-                  <td className="py-3.5 text-xs text-slate-300">
-                    {b.venueName} • {b.slotDate} {b.slotTime}
-                  </td>
-                  <td className="py-3.5 text-white">₹{b.totalAmountInr.toLocaleString("en-IN")}</td>
-                  <td className="py-3.5">
-                    <span className="px-2.5 py-1 rounded-full text-[11px] bg-white/10 text-slate-200">
-                      {b.status}
-                    </span>
-                  </td>
-                  <td className="py-3.5 text-right space-x-2">
-                    <button
-                      onClick={() => updateStatus(b.id, "Confirmed")}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Approve
-                    </button>
-                    <button
-                      onClick={() => updateStatus(b.id, "Rejected")}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs bg-rose-500/20 text-rose-300 hover:bg-rose-500/30"
-                    >
-                      <XCircle className="w-3.5 h-3.5" /> Reject
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Venue Management */}
-      <div className="glass-card rounded-2xl p-6 space-y-4">
-        <h2 className="text-lg font-semibold">Demo Venue & Screen Registry ({DEMO_VENUES.length})</h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {DEMO_VENUES.map((v) => (
-            <div key={v.id} className="rounded-xl bg-black/40 border border-white/10 p-4 space-y-1">
-              <p className="font-semibold text-sm text-white">{v.name}</p>
-              <p className="text-xs text-slate-400">
-                {v.city} • {v.screens.length} screen(s)
-              </p>
-            </div>
-          ))}
-        </div>
-      </div>
+      <AdminConsole
+        accounts={accounts}
+        bookings={bookings}
+        payments={payments}
+        projects={projects}
+        venues={venues}
+        currentAdminId={profile.id}
+      />
     </div>
   );
 }

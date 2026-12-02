@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { SURPRISE_CATEGORIES, PRESENTATION_TEMPLATES } from "@/lib/demo-data";
 import { UploadedMediaItem, SurpriseProject } from "@/lib/types";
+import { getAccountStorageKey } from "@/lib/account-storage";
 
 const MAX_FILE_SIZE_MB = 25;
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "video/mp4", "video/quicktime"];
@@ -152,9 +153,10 @@ function StudioContent() {
       createdAt: new Date().toISOString(),
     };
 
-    const existing = JSON.parse(localStorage.getItem("surprizo_projects") || "[]");
-    localStorage.setItem("surprizo_projects", JSON.stringify([project, ...existing]));
-    localStorage.setItem("surprizo_active_project", JSON.stringify(project));
+    const storageKey = getAccountStorageKey("surprizo_projects");
+    const existing = JSON.parse(localStorage.getItem(storageKey) || "[]");
+    localStorage.setItem(storageKey, JSON.stringify([project, ...existing]));
+    localStorage.setItem(getAccountStorageKey("surprizo_active_project"), JSON.stringify(project));
 
     if (goToBook) {
       router.push("/book");

@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { DEMO_VENUES } from "@/lib/demo-data";
 import { BookingRecord, SurpriseProject } from "@/lib/types";
+import { getAccountStorageKey } from "@/lib/account-storage";
+import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 
 function BookContent() {
   const searchParams = useSearchParams();
@@ -30,17 +32,41 @@ function BookContent() {
   const [consent, setConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submittedBooking, setSubmittedBooking] = useState<BookingRecord | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const selectedVenue = DEMO_VENUES.find((v) => v.id === venueId) || DEMO_VENUES[0];
   const selectedScreen =
     selectedVenue.screens.find((s) => s.id === screenId) || selectedVenue.screens[0];
 
   useEffect(() => {
-    const stored = JSON.parse(localStorage.getItem("surprizo_projects") || "[]");
-    setProjects(stored);
-    if (stored.length > 0) {
-      setSelectedProjectId(stored[0].id);
-    }
+    let active = true;
+    const loadProjects = async () => {
+      if (isSupabaseConfigured()) {
+        const { data, error } = await createClient().auth.getUser();
+        if (error) {
+          setErrorMessage(`Unable to verify your account: ${error.message}`);
+          return;
+        }
+        if (data.user) localStorage.setItem("surprizo_account_id", data.user.id);
+      }
+
+      try {
+        const stored = JSON.parse(
+          localStorage.getItem(getAccountStorageKey("surprizo_projects")) || "[]"
+        ) as SurpriseProject[];
+        if (active) {
+          setProjects(stored);
+          if (stored.length > 0) setSelectedProjectId(stored[0].id);
+        }
+      } catch {
+        if (active) setErrorMessage("Saved projects could not be read.");
+      }
+    };
+
+    void loadProjects();
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -56,19 +82,33 @@ function BookContent() {
   const handleSubmitBooking = async () => {
     if (!consent) return;
     setSubmitting(true);
+    setErrorMessage(null);
 
     const ref = `SRP-2026-${Math.floor(1000 + Math.random() * 9000)}`;
     const project = projects.find((p) => p.id === selectedProjectId);
 
     try {
+      if (isSupabaseConfigured()) {
+        const { data, error } = await createClient().auth.getUser();
+        if (error) throw new Error(`Unable to verify your account: ${error.message}`);
+        if (!data.user) {
+          router.push("/auth");
+          return;
+        }
+        localStorage.setItem("surprizo_account_id", data.user.id);
+      }
+
       const orderRes = await fetch("/api/payments/create-order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ amountInr: totalAmount, bookingReference: ref }),
       });
       const orderData = await orderRes.json();
+      if (!orderRes.ok) {
+        throw new Error(orderData.error || "Unable to start checkout.");
+      }
 
-      await fetch("/api/payments/verify", {
+      const verifyRes = await fetch("/api/payments/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -76,6 +116,10 @@ function BookContent() {
           demoMode: orderData.demoMode,
         }),
       });
+      if (!verifyRes.ok) {
+        const verifyData = await verifyRes.json();
+        throw new Error(verifyData.error || "Payment verification failed.");
+      }
 
       const newBooking: BookingRecord = {
         id: `bk-${Date.now()}`,
@@ -98,9 +142,14 @@ function BookContent() {
         createdAt: new Date().toISOString(),
       };
 
-      const existing = JSON.parse(localStorage.getItem("surprizo_bookings") || "[]");
-      localStorage.setItem("surprizo_bookings", JSON.stringify([newBooking, ...existing]));
+      const storageKey = getAccountStorageKey("surprizo_bookings");
+      const existing = JSON.parse(localStorage.getItem(storageKey) || "[]");
+      localStorage.setItem(storageKey, JSON.stringify([newBooking, ...existing]));
       setSubmittedBooking(newBooking);
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : "The booking could not be submitted."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -281,6 +330,12 @@ function BookContent() {
                 understand that bookings require venue partner confirmation.
               </span>
             </label>
+
+            {errorMessage && (
+              <p role="alert" className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                {errorMessage}
+              </p>
+            )}
 
             <button
               onClick={handleSubmitBooking}

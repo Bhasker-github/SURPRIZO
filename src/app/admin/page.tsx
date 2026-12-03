@@ -16,7 +16,7 @@ export default async function AdminDashboardPage() {
       .order("created_at", { ascending: false }),
     supabase
       .from("bookings")
-      .select("id, booking_reference, user_id, status, total_amount_inr, created_at, slot_date, slot_time")
+      .select("id, booking_reference, user_id, venue_id, status, total_amount_inr, created_at, slot_date, slot_time")
       .order("created_at", { ascending: false })
       .limit(500),
     supabase
@@ -31,7 +31,7 @@ export default async function AdminDashboardPage() {
       .limit(500),
     supabase
       .from("venues")
-      .select("id, name, city, category, is_active")
+      .select("id, name, city, category, is_active, is_demo")
       .order("name", { ascending: true })
       .limit(500),
   ]);
@@ -70,6 +70,7 @@ export default async function AdminDashboardPage() {
     createdAt: booking.created_at,
     slotDate: booking.slot_date,
     slotTime: booking.slot_time,
+    isDemoVenue: Boolean(venuesResult.data?.find((venue) => venue.id === booking.venue_id)?.is_demo),
   }));
   const payments: AdminPayment[] = (paymentsResult.data || []).map((payment) => ({
     id: payment.id,
@@ -94,6 +95,7 @@ export default async function AdminDashboardPage() {
     city: venue.city,
     category: venue.category,
     isActive: venue.is_active,
+    isDemo: venue.is_demo,
   }));
 
   return (

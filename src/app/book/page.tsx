@@ -12,139 +12,159 @@ import {
   AlertTriangle,
   ArrowRight,
 } from "lucide-react";
-import { DEMO_VENUES } from "@/lib/demo-data";
+import { fetchVenues } from "@/lib/catalog";
 import { BookingRecord, SurpriseProject } from "@/lib/types";
-import { getAccountStorageKey } from "@/lib/account-storage";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 
 function BookContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const initialVenueId = searchParams.get("venueId") || DEMO_VENUES[0].id;
+  const initialVenueId = searchParams.get("venueId") || "";
+  const initialProjectId = searchParams.get("projectId") || "";
 
   const [projects, setProjects] = useState<SurpriseProject[]>([]);
-  const [selectedProjectId, setSelectedProjectId] = useState<string>("");
+  const [selectedProjectId, setSelectedProjectId] = useState(initialProjectId);
+  const [venues, setVenues] = useState<Awaited<ReturnType<typeof fetchVenues>>>([]);
   const [venueId, setVenueId] = useState(initialVenueId);
   const [screenId, setScreenId] = useState("");
-  const [slotDate, setSlotDate] = useState("2026-12-20");
+  const [slotDate, setSlotDate] = useState(() => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    return `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, "0")}-${String(tomorrow.getDate()).padStart(2, "0")}`;
+  });
   const [slotTime, setSlotTime] = useState("");
   const [duration, setDuration] = useState(60);
   const [consent, setConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [submittedBooking, setSubmittedBooking] = useState<BookingRecord | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const selectedVenue = DEMO_VENUES.find((v) => v.id === venueId) || DEMO_VENUES[0];
-  const selectedScreen =
-    selectedVenue.screens.find((s) => s.id === screenId) || selectedVenue.screens[0];
+  const selectedVenue = venues.find((v) => v.id === venueId) || venues[0];
+  const selectedScreen = selectedVenue?.screens.find((s) => s.id === screenId) || selectedVenue?.screens[0];
 
   useEffect(() => {
     let active = true;
-    const loadProjects = async () => {
-      if (isSupabaseConfigured()) {
-        const { data, error } = await createClient().auth.getUser();
-        if (error) {
-          setErrorMessage(`Unable to verify your account: ${error.message}`);
-          return;
-        }
-        if (data.user) localStorage.setItem("surprizo_account_id", data.user.id);
+    const loadBookingData = async () => {
+      if (!isSupabaseConfigured()) {
+        setErrorMessage("Booking requests require Supabase to be configured.");
+        setLoading(false);
+        return;
       }
 
-      try {
-        const stored = JSON.parse(
-          localStorage.getItem(getAccountStorageKey("surprizo_projects")) || "[]"
-        ) as SurpriseProject[];
-        if (active) {
-          setProjects(stored);
-          if (stored.length > 0) setSelectedProjectId(stored[0].id);
-        }
-      } catch {
-        if (active) setErrorMessage("Saved projects could not be read.");
+      const client = createClient();
+      const { data: authData, error: authError } = await client.auth.getUser();
+      if (authError) throw new Error(`Unable to verify your account: ${authError.message}`);
+      if (!authData.user) {
+        router.replace("/auth");
+        return;
+      }
+
+      const [venueItems, projectResult] = await Promise.all([
+        fetchVenues(client),
+        client
+          .from("surprise_projects")
+          .select("id, category_slug, template_slug, title, receiver_name, sender_name, personal_message, custom_text, music_track, status, share_code, created_at, surprise_media(id)")
+          .eq("user_id", authData.user.id)
+          .in("status", ["ready", "submitted"])
+          .order("created_at", { ascending: false }),
+      ]);
+      if (projectResult.error) throw new Error(`Unable to load saved projects: ${projectResult.error.message}`);
+      if (!active) return;
+
+      setVenues(venueItems);
+      if (!venueItems.some((venue) => venue.id === initialVenueId)) {
+        setVenueId(venueItems[0]?.id || "");
+      }
+      setProjects((projectResult.data || []).map((project) => ({
+        id: project.id,
+        categorySlug: project.category_slug,
+        templateSlug: project.template_slug,
+        title: project.title,
+        receiverName: project.receiver_name,
+        senderName: project.sender_name,
+        personalMessage: project.personal_message,
+        customText: project.custom_text || "",
+        musicTrack: project.music_track || "",
+        media: (project.surprise_media || []).map((item) => ({
+          id: item.id,
+          name: "",
+          type: "image" as const,
+          url: "",
+          sizeBytes: 0,
+        })),
+        status: project.status,
+        shareCode: project.share_code,
+        createdAt: project.created_at,
+      })));
+      if (!projectResult.data?.some((project) => project.id === initialProjectId)) {
+        setSelectedProjectId(projectResult.data?.[0]?.id || "");
       }
     };
 
-    void loadProjects();
+    void loadBookingData()
+      .catch((error: unknown) => {
+        if (active) setErrorMessage(error instanceof Error ? error.message : "Unable to load booking data.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
     return () => {
       active = false;
     };
-  }, []);
+  }, [initialProjectId, router]);
 
   useEffect(() => {
-    setScreenId(selectedVenue.screens[0].id);
-    setSlotTime(selectedVenue.availableSlots[0]);
-  }, [venueId, selectedVenue]);
+    if (!selectedVenue) return;
+    setScreenId(selectedVenue.screens[0]?.id || "");
+  }, [venueId, venues, selectedVenue]);
 
   const durationMultiplier = duration === 30 ? 0.75 : duration === 120 ? 1.5 : 1;
-  const baseAmount = Math.round(selectedScreen.basePriceInr * durationMultiplier);
+  const baseAmount = selectedScreen ? Math.round(selectedScreen.basePriceInr * durationMultiplier) : 0;
   const gstAmount = Math.round(baseAmount * 0.18);
   const totalAmount = baseAmount + gstAmount;
 
   const handleSubmitBooking = async () => {
-    if (!consent) return;
+    if (!consent || !selectedVenue || !selectedScreen || !selectedProjectId || !slotTime.trim()) return;
     setSubmitting(true);
     setErrorMessage(null);
 
-    const ref = `SRP-2026-${Math.floor(1000 + Math.random() * 9000)}`;
     const project = projects.find((p) => p.id === selectedProjectId);
 
     try {
-      if (isSupabaseConfigured()) {
-        const { data, error } = await createClient().auth.getUser();
-        if (error) throw new Error(`Unable to verify your account: ${error.message}`);
-        if (!data.user) {
-          router.push("/auth");
-          return;
-        }
-        localStorage.setItem("surprizo_account_id", data.user.id);
-      }
-
-      const orderRes = await fetch("/api/payments/create-order", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amountInr: totalAmount, bookingReference: ref }),
+      const { data: bookingData, error } = await createClient().rpc("create_booking_request", {
+        p_project_id: selectedProjectId,
+        p_screen_id: selectedScreen.id,
+        p_slot_date: slotDate,
+        p_slot_time: slotTime.trim(),
+        p_duration_seconds: duration,
+        p_consent_accepted: consent,
       });
-      const orderData = await orderRes.json();
-      if (!orderRes.ok) {
-        throw new Error(orderData.error || "Unable to start checkout.");
-      }
-
-      const verifyRes = await fetch("/api/payments/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          razorpay_order_id: orderData.orderId,
-          demoMode: orderData.demoMode,
-        }),
-      });
-      if (!verifyRes.ok) {
-        const verifyData = await verifyRes.json();
-        throw new Error(verifyData.error || "Payment verification failed.");
-      }
+      if (error) throw new Error(`Unable to submit booking request: ${error.message}`);
+      if (!bookingData) throw new Error("The booking request was not returned by the database.");
 
       const newBooking: BookingRecord = {
-        id: `bk-${Date.now()}`,
-        bookingReference: ref,
-        projectId: project?.id || "demo-proj",
-        projectTitle: project?.title || "Big Screen Surprise",
+        id: bookingData.id,
+        bookingReference: bookingData.booking_reference,
+        projectId: project?.id || selectedProjectId,
+        projectTitle: project?.title || "",
         venueId: selectedVenue.id,
         venueName: selectedVenue.name,
         screenName: selectedScreen.name,
         city: selectedVenue.city,
-        slotDate,
-        slotTime,
-        campaignDurationSeconds: duration,
-        baseAmountInr: baseAmount,
-        gstAmountInr: gstAmount,
-        totalAmountInr: totalAmount,
-        status: "Awaiting Venue Confirmation",
-        paymentStatus: "test_authorized",
-        isDemoBooking: true,
-        createdAt: new Date().toISOString(),
+        slotDate: bookingData.slot_date,
+        slotTime: bookingData.slot_time,
+        campaignDurationSeconds: bookingData.campaign_duration_seconds,
+        baseAmountInr: bookingData.base_amount_inr,
+        gstAmountInr: bookingData.gst_amount_inr,
+        totalAmountInr: bookingData.total_amount_inr,
+        status: bookingData.status,
+        paymentStatus: "unpaid",
+        isDemoBooking: selectedVenue.isDemo,
+        createdAt: bookingData.created_at,
       };
 
-      const storageKey = getAccountStorageKey("surprizo_bookings");
-      const existing = JSON.parse(localStorage.getItem(storageKey) || "[]");
-      localStorage.setItem(storageKey, JSON.stringify([newBooking, ...existing]));
       setSubmittedBooking(newBooking);
     } catch (error) {
       setErrorMessage(
@@ -155,6 +175,24 @@ function BookContent() {
     }
   };
 
+  if (loading) {
+    return <div className="max-w-6xl mx-auto px-4 py-16 text-center text-slate-400">Loading booking options…</div>;
+  }
+
+  if (!selectedVenue || venues.length === 0) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-16 text-center space-y-4">
+        <h1 className="text-2xl font-bold">Booking unavailable</h1>
+        <p role="alert" className="text-sm text-slate-400">
+          {errorMessage || "No active venue listings are available right now."}
+        </p>
+        <Link href="/venues" className="inline-flex px-5 py-3 rounded-xl bg-purple-600 text-white">
+          Browse venues
+        </Link>
+      </div>
+    );
+  }
+
   if (submittedBooking) {
     return (
       <div className="max-w-2xl mx-auto px-4 py-16">
@@ -162,16 +200,15 @@ function BookContent() {
           <div className="w-14 h-14 rounded-2xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center mx-auto">
             <CheckCircle2 className="w-8 h-8 text-amber-400" />
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold">Booking Request Submitted</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold">Booking Request Received</h1>
           <p className="text-sm text-slate-300">
             Reference: <span className="font-mono font-bold text-white">{submittedBooking.bookingReference}</span>
           </p>
           <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 text-left flex items-start gap-2.5">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>
-              Status: <strong>{submittedBooking.status}</strong>. Because this is a demo venue
-              and Razorpay Test Mode, your booking is not confirmed with a real theatre until
-              explicit venue partner confirmation succeeds.
+              Status: <strong>{submittedBooking.status}</strong>. This is a request, not a confirmed
+              booking. The venue must confirm availability. No payment has been taken.
             </span>
           </div>
           <div className="flex flex-wrap justify-center gap-3 pt-2">
@@ -191,7 +228,7 @@ function BookContent() {
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
       <div className="mb-8">
         <span className="text-xs font-semibold uppercase tracking-[0.2em] text-amber-400">
-          9-Step Booking & Razorpay Test Checkout
+          Booking Request
         </span>
         <h1 className="text-3xl sm:text-4xl font-bold mt-1">Book Your Big Screen Slot</h1>
       </div>
@@ -202,7 +239,7 @@ function BookContent() {
             <h2 className="font-semibold text-lg">1. Select Surprise Project</h2>
             {projects.length === 0 ? (
               <div className="p-4 rounded-xl bg-white/5 border border-white/10 text-xs text-slate-300 flex items-center justify-between">
-                <span>No saved surprise yet. Create one in Studio or use a sample.</span>
+                <span>No ready surprise project found. Create and save a project before requesting a booking.</span>
                 <Link href="/studio" className="text-amber-400 font-semibold hover:underline">
                   Open Studio →
                 </Link>
@@ -226,13 +263,13 @@ function BookContent() {
             <h2 className="font-semibold text-lg">2. Select Venue, Screen & Slot</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs text-slate-400 mb-1.5">Venue (Demo)</label>
+                <label className="block text-xs text-slate-400 mb-1.5">Venue</label>
                 <select
                   value={venueId}
                   onChange={(e) => setVenueId(e.target.value)}
                   className="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/15 text-sm text-white"
                 >
-                  {DEMO_VENUES.map((v) => (
+                  {venues.map((v) => (
                     <option key={v.id} value={v.id}>
                       {v.name} ({v.city})
                     </option>
@@ -264,6 +301,7 @@ function BookContent() {
                   type="date"
                   value={slotDate}
                   onChange={(e) => setSlotDate(e.target.value)}
+                  min={slotDate}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/15 text-sm text-white"
                 />
               </div>
@@ -271,17 +309,14 @@ function BookContent() {
                 <label className="flex items-center gap-1.5 text-xs text-slate-400 mb-1.5">
                   <Clock className="w-3.5 h-3.5" /> Time Slot
                 </label>
-                <select
+                <input
+                  type="text"
                   value={slotTime}
                   onChange={(e) => setSlotTime(e.target.value)}
+                  placeholder="e.g. 07:00 PM"
+                  maxLength={64}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/15 text-sm text-white"
-                >
-                  {selectedVenue.availableSlots.map((slot) => (
-                    <option key={slot} value={slot}>
-                      {slot}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
               <div>
                 <label className="block text-xs text-slate-400 mb-1.5">Duration</label>
@@ -302,7 +337,7 @@ function BookContent() {
         {/* PRICE BREAKDOWN & CHECKOUT */}
         <div className="lg:col-span-5">
           <div className="glass-card-gold rounded-2xl p-6 space-y-5 sticky top-24">
-            <h2 className="font-semibold text-lg">Price Breakdown (INR)</h2>
+            <h2 className="font-semibold text-lg">Estimated Price (INR)</h2>
             <div className="space-y-2.5 text-sm">
               <div className="flex justify-between text-slate-300">
                 <span>Screen Slot ({duration}s)</span>
@@ -313,7 +348,7 @@ function BookContent() {
                 <span>₹{gstAmount.toLocaleString("en-IN")}</span>
               </div>
               <div className="pt-3 border-t border-white/15 flex justify-between text-lg font-bold text-white">
-                <span>Total Payable</span>
+                <span>Estimated total</span>
                 <span className="text-amber-400">₹{totalAmount.toLocaleString("en-IN")}</span>
               </div>
             </div>
@@ -339,17 +374,17 @@ function BookContent() {
 
             <button
               onClick={handleSubmitBooking}
-              disabled={!consent || submitting}
+              disabled={!consent || submitting || !selectedProjectId || !slotTime.trim() || !selectedScreen}
               className="w-full py-3.5 rounded-xl font-semibold text-white bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 disabled:opacity-40 flex items-center justify-center gap-2 transition"
             >
               <CreditCard className="w-4 h-4" />
-              {submitting ? "Processing Test Checkout..." : "Submit Booking (Razorpay Test)"}
+              {submitting ? "Submitting request…" : "Submit Booking Request"}
               <ArrowRight className="w-4 h-4" />
             </button>
 
             <p className="text-[11px] text-slate-400 flex items-center gap-1.5 justify-center">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-              No card details are stored • Test Mode Active
+              No payment is collected until venue availability is confirmed.
             </p>
           </div>
         </div>

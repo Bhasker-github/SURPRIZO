@@ -28,7 +28,7 @@ export function Footer() {
             </p>
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/25 text-xs text-amber-300">
               <Shield className="w-3.5 h-3.5" />
-              Demo Venues & Test Mode
+              Sample Listings · No payment taken on request
             </div>
           </div>
 
@@ -63,11 +63,15 @@ export function Footer() {
             <ul className="space-y-3 text-sm text-slate-400">
               <li className="flex items-center gap-2">
                 <Mail className="w-4 h-4 text-purple-400" />
-                concierge@surprizo.in
+                <a href="mailto:concierge@surprizo.in" className="hover:text-white">
+                  concierge@surprizo.in
+                </a>
               </li>
               <li className="flex items-center gap-2">
                 <Phone className="w-4 h-4 text-blue-400" />
-                +91 80 4568 9000
+                <a href="tel:+918045689000" className="hover:text-white">
+                  +91 80 4568 9000
+                </a>
               </li>
               <li className="flex items-center gap-2">
                 <MapPin className="w-4 h-4 text-amber-400" />
@@ -80,7 +84,7 @@ export function Footer() {
         <div className="mt-12 pt-8 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
           <p>© {new Date().getFullYear()} SURPRIZO Experiences Pvt. Ltd. All rights reserved.</p>
           <p>
-            Note: Venue listings shown are clearly labelled demo venues. Bookings require real venue partner confirmation.
+            Sample listings are identified. All booking requests require venue confirmation; payments are not collected at request time.
           </p>
         </div>
       </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
@@ -18,11 +18,9 @@ import {
   ShieldCheck,
   ArrowRight,
 } from "lucide-react";
-import {
-  SURPRISE_CATEGORIES,
-  DEMO_VENUES,
-  CUSTOMER_REVIEWS,
-} from "@/lib/demo-data";
+import { fetchCategories, fetchFeaturedReviews, fetchVenues, CustomerReview } from "@/lib/catalog";
+import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import { SurpriseCategory, Venue } from "@/lib/types";
 
 const FAQS = [
   {
@@ -39,15 +37,60 @@ const FAQS = [
   },
   {
     q: "What happens if a venue cannot accommodate my requested slot?",
-    a: "If a venue partner declines a slot, your booking status updates to Rejected and any authorized/captured test payment is eligible for a full refund.",
+    a: "If a venue partner declines a slot, the request is rejected. Any completed payment requires support-assisted refund review.",
   },
 ];
 
 export default function HomePage() {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [categories, setCategories] = useState<SurpriseCategory[]>([]);
+  const [venues, setVenues] = useState<Venue[]>([]);
+  const [reviews, setReviews] = useState<CustomerReview[]>([]);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
 
-  const cinemaVenues = DEMO_VENUES.filter((v) => v.category === "cinema");
-  const mallVenues = DEMO_VENUES.filter((v) => v.category === "mall" || v.category === "billboard");
+  useEffect(() => {
+    let active = true;
+    if (!isSupabaseConfigured()) {
+      setCatalogError("Catalog is unavailable until Supabase is configured.");
+      return;
+    }
+
+    const client = createClient();
+    void Promise.all([
+      fetchCategories(client),
+      fetchVenues(client),
+      fetchFeaturedReviews(client),
+    ])
+      .then(([loadedCategories, loadedVenues, loadedReviews]) => {
+        if (!active) return;
+        setCategories(loadedCategories);
+        setVenues(loadedVenues);
+        setReviews(loadedReviews);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setCatalogError(error instanceof Error ? error.message : "Unable to load the catalog.");
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const cinemaVenues = useMemo(() => venues.filter((v) => v.category === "cinema"), [venues]);
+  const mallVenues = useMemo(
+    () => venues.filter((v) => v.category === "mall" || v.category === "billboard"),
+    [venues]
+  );
+  const pricedScreens = useMemo(
+    () =>
+      venues
+        .flatMap((venue) => venue.screens.map((screen) => ({ venue, screen })))
+        .sort((a, b) => a.screen.basePriceInr - b.screen.basePriceInr)
+        .slice(0, 3),
+    [venues]
+  );
 
   return (
     <div className="relative overflow-hidden">
@@ -106,7 +149,7 @@ export default function HomePage() {
               </div>
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-amber-400" />
-                Razorpay INR Test Checkout
+                Payment is requested only after venue confirmation
               </div>
             </div>
           </motion.div>
@@ -131,14 +174,14 @@ export default function HomePage() {
                     16:9 Cinema Premiere Preview
                   </span>
                   <h3 className="text-2xl sm:text-3xl font-bold text-white tracking-wide drop-shadow-lg">
-                    HAPPY BIRTHDAY, ANANYA!
+                    YOUR MOMENT, ON THE BIG SCREEN
                   </h3>
                   <p className="text-xs sm:text-sm text-slate-200 mt-2 max-w-md">
-                    &ldquo;From late-night chai to conquering your dreams — here&apos;s to your brightest year yet.&rdquo;
+                    Create a personal tribute for the people who matter most.
                   </p>
                   <div className="mt-4 flex items-center gap-2 text-[11px] text-purple-200 bg-purple-600/30 border border-purple-400/30 px-3 py-1 rounded-full">
                     <MonitorPlay className="w-3.5 h-3.5 text-amber-300" />
-                    Orion Luxe Cinema • Audi 1 (Demo)
+                    Explore sample screens and request a preferred slot.
                   </div>
                 </div>
               </div>
@@ -210,7 +253,7 @@ export default function HomePage() {
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-12">
           <div>
             <span className="text-xs font-semibold uppercase tracking-[0.2em] text-purple-400">
-              10 Curated Occasions
+              {categories.length} Curated Occasions
             </span>
             <h2 className="text-3xl sm:text-4xl font-bold mt-2">
               Popular Surprise Experiences
@@ -225,7 +268,11 @@ export default function HomePage() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5">
-          {SURPRISE_CATEGORIES.map((cat) => (
+          {catalogError ? (
+            <p role="alert" className="col-span-full text-center text-sm text-rose-200">{catalogError}</p>
+          ) : categories.length === 0 ? (
+            <p className="col-span-full text-center text-sm text-slate-400">Occasions will appear here when the catalog is available.</p>
+          ) : categories.map((cat) => (
             <div
               key={cat.slug}
               className="glass-card rounded-2xl overflow-hidden flex flex-col group hover:border-amber-400/40 transition"
@@ -266,7 +313,7 @@ export default function HomePage() {
           <div className="flex items-end justify-between mb-8">
             <div>
               <span className="text-xs font-semibold uppercase tracking-[0.2em] text-blue-400">
-                Demo Theatre Marketplace
+                Venue Marketplace
               </span>
               <h2 className="text-3xl font-bold mt-1">Featured Theatre Screens</h2>
             </div>
@@ -275,9 +322,9 @@ export default function HomePage() {
             </Link>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {cinemaVenues.map((venue) => (
+            {cinemaVenues.length ? cinemaVenues.map((venue) => (
               <VenueShowcaseCard key={venue.id} venue={venue} />
-            ))}
+            )) : <p className="text-sm text-slate-400">No cinema listings are currently available.</p>}
           </div>
         </div>
 
@@ -294,9 +341,9 @@ export default function HomePage() {
             </Link>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {mallVenues.map((venue) => (
+            {mallVenues.length ? mallVenues.map((venue) => (
               <VenueShowcaseCard key={venue.id} venue={venue} />
-            ))}
+            )) : <p className="text-sm text-slate-400">No mall or billboard listings are currently available.</p>}
           </div>
         </div>
       </section>
@@ -310,7 +357,7 @@ export default function HomePage() {
           <h2 className="text-3xl sm:text-4xl font-bold mt-2">Customer Experiences</h2>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {CUSTOMER_REVIEWS.map((rev) => (
+          {reviews.length ? reviews.map((rev) => (
             <div key={rev.id} className="glass-card rounded-2xl p-6 space-y-4">
               <div className="flex items-center gap-1 text-amber-400">
                 {Array.from({ length: rev.rating }).map((_, idx) => (
@@ -323,7 +370,7 @@ export default function HomePage() {
                 <span>{rev.occasion} • {rev.city}</span>
               </div>
             </div>
-          ))}
+          )) : <p className="col-span-full text-center text-sm text-slate-400">Verified customer reviews will appear here after publication.</p>}
         </div>
       </section>
 
@@ -335,72 +382,35 @@ export default function HomePage() {
           </span>
           <h2 className="text-3xl sm:text-4xl font-bold mt-2">Pricing Plans</h2>
           <p className="text-slate-400 mt-2 text-sm">
-            Indicative demo pricing excluding 18% GST. Final pricing depends on venue & slot.
+            Prices are loaded from the venue catalog and are subject to confirmation. Taxes are calculated at booking.
           </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {[
-            {
-              name: "Mall Spotlight",
-              price: "₹4,999",
-              duration: "30 Seconds",
-              features: [
-                "16:9 HD/4K Mall Atrium LED",
-                "Up to 6 Photos + Custom Text",
-                "QR Shareable Preview",
-                "Private Media Storage",
-              ],
-              featured: false,
-            },
-            {
-              name: "Cinema Premiere",
-              price: "₹7,999",
-              duration: "60 Seconds",
-              features: [
-                "4K Laser Cinema Theatre Screen",
-                "Photos + Video Reel + Music",
-                "All 6 Luxury Templates",
-                "Priority Venue Coordination",
-              ],
-              featured: true,
-            },
-            {
-              name: "Grand Proposal",
-              price: "₹12,999",
-              duration: "120 Seconds",
-              features: [
-                "Prime Evening Cinema Slot",
-                "Full HD/4K Video + Voice Note",
-                "Dedicated Concierge Support",
-                "Digital Keepsake & Receipt",
-              ],
-              featured: false,
-            },
-          ].map((plan) => (
+          {pricedScreens.length ? pricedScreens.map(({ venue, screen }, index) => (
             <div
-              key={plan.name}
+              key={screen.id}
               className={`rounded-2xl p-7 flex flex-col justify-between ${
-                plan.featured
+                index === 1
                   ? "glass-card-gold shadow-xl shadow-amber-500/10"
                   : "glass-card"
               }`}
             >
               <div>
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xl font-bold text-white">{plan.name}</h3>
-                  {plan.featured && (
+                  <h3 className="text-xl font-bold text-white">{screen.name}</h3>
+                  {index === 1 && (
                     <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-400/40">
                       Most Popular
                     </span>
                   )}
                 </div>
                 <div className="mt-4 flex items-baseline gap-2">
-                  <span className="text-3xl font-bold text-white">{plan.price}</span>
-                  <span className="text-xs text-slate-400">/ {plan.duration}</span>
+                  <span className="text-3xl font-bold text-white">₹{screen.basePriceInr.toLocaleString("en-IN")}</span>
+                  <span className="text-xs text-slate-400">/ up to {screen.maxDurationSeconds}s</span>
                 </div>
                 <ul className="mt-6 space-y-3 text-sm text-slate-300">
-                  {plan.features.map((f) => (
+                    {[venue.name, `${venue.city} · ${screen.dimensions}`, `Formats: ${screen.supportedFormats.join(", ")}`].map((f) => (
                     <li key={f} className="flex items-center gap-2.5">
                       <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                       {f}
@@ -411,7 +421,7 @@ export default function HomePage() {
               <Link
                 href="/studio"
                 className={`mt-8 w-full py-3 rounded-xl text-center text-sm font-semibold transition ${
-                  plan.featured
+                  index === 1
                     ? "bg-gradient-to-r from-amber-500 to-orange-500 text-black hover:from-amber-400 hover:to-orange-400"
                     : "bg-white/10 text-white hover:bg-white/20"
                 }`}
@@ -419,7 +429,7 @@ export default function HomePage() {
                 Start Creating
               </Link>
             </div>
-          ))}
+          )) : <p className="col-span-full text-center text-sm text-slate-400">Screen prices will appear when venues publish listings.</p>}
         </div>
       </section>
 
@@ -458,8 +468,8 @@ export default function HomePage() {
   );
 }
 
-function VenueShowcaseCard({ venue }: { venue: (typeof DEMO_VENUES)[number] }) {
-  const minPrice = Math.min(...venue.screens.map((s) => s.basePriceInr));
+function VenueShowcaseCard({ venue }: { venue: Venue }) {
+  const minPrice = venue.screens.length ? Math.min(...venue.screens.map((s) => s.basePriceInr)) : null;
   return (
     <div className="glass-card rounded-2xl overflow-hidden group hover:border-purple-500/40 transition">
       <div className="relative h-48 overflow-hidden">
@@ -470,13 +480,13 @@ function VenueShowcaseCard({ venue }: { venue: (typeof DEMO_VENUES)[number] }) {
         />
         <div className="absolute inset-0 bg-gradient-to-t from-[#0b0f1c] via-transparent to-transparent" />
         <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-amber-500/20 border border-amber-400/40 text-amber-200 backdrop-blur-md">
-          Demo Venue
+          {venue.isDemo ? "Sample Listing" : "Partner Listing"}
         </span>
       </div>
       <div className="p-5 space-y-3">
         <div className="flex items-start justify-between gap-2">
           <h3 className="font-semibold text-white text-lg leading-snug">{venue.name}</h3>
-          <span className="text-xs font-semibold text-amber-400 shrink-0">★ {venue.rating}</span>
+          {venue.rating > 0 && <span className="text-xs font-semibold text-amber-400 shrink-0">★ {venue.rating}</span>}
         </div>
         <p className="text-xs text-slate-400 flex items-center gap-1.5">
           <MapPin className="w-3.5 h-3.5 text-purple-400" />
@@ -486,7 +496,7 @@ function VenueShowcaseCard({ venue }: { venue: (typeof DEMO_VENUES)[number] }) {
         <div className="pt-3 border-t border-white/10 flex items-center justify-between">
           <div>
             <span className="text-[11px] text-slate-400 block">Starting from</span>
-            <span className="text-base font-bold text-white">₹{minPrice.toLocaleString("en-IN")}</span>
+            <span className="text-base font-bold text-white">{minPrice === null ? "Contact" : `₹${minPrice.toLocaleString("en-IN")}`}</span>
           </div>
           <Link
             href={`/venues/${venue.id}`}

@@ -1,20 +1,12 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Search, MapPin, Monitor, Sparkles, SlidersHorizontal } from "lucide-react";
-import { DEMO_VENUES } from "@/lib/demo-data";
+import { fetchVenues } from "@/lib/catalog";
+import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import { Venue } from "@/lib/types";
 import { VenueCategory } from "@/lib/types";
-
-const CITIES = [
-  "All Cities",
-  "Bengaluru",
-  "Hyderabad",
-  "Chennai",
-  "Mumbai",
-  "Delhi",
-  "Other Indian cities",
-];
 
 const CATEGORIES: { value: "all" | VenueCategory; label: string }[] = [
   { value: "all", label: "All Displays" },
@@ -28,9 +20,38 @@ export default function VenuesPage() {
   const [search, setSearch] = useState("");
   const [city, setCity] = useState("All Cities");
   const [category, setCategory] = useState<"all" | VenueCategory>("all");
+  const [venues, setVenues] = useState<Venue[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!isSupabaseConfigured()) {
+      setErrorMessage("Venue listings are unavailable until Supabase is configured.");
+      setLoading(false);
+      return;
+    }
+
+    void fetchVenues(createClient())
+      .then((items) => {
+        if (active) setVenues(items);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setErrorMessage(error instanceof Error ? error.message : "Unable to load venue listings.");
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const filteredVenues = useMemo(() => {
-    return DEMO_VENUES.filter((v) => {
+    return venues.filter((v) => {
       const matchesCity = city === "All Cities" || v.city === city;
       const matchesCat = category === "all" || v.category === category;
       const matchesSearch =
@@ -39,21 +60,25 @@ export default function VenuesPage() {
         v.city.toLowerCase().includes(search.toLowerCase());
       return matchesCity && matchesCat && matchesSearch;
     });
-  }, [search, city, category]);
+  }, [venues, search, city, category]);
+
+  const cities = useMemo(
+    () => ["All Cities", ...Array.from(new Set(venues.map((venue) => venue.city))).sort()],
+    [venues]
+  );
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <span className="text-xs font-semibold uppercase tracking-[0.2em] text-amber-400">
-            Demo Venue Marketplace
+            Venue Marketplace
           </span>
           <h1 className="text-3xl sm:text-4xl font-bold mt-1">
             Choose Your Big Screen Venue
           </h1>
           <p className="text-sm text-slate-400 mt-2 max-w-2xl">
-            All listings below are clearly labelled demo venues. Real-world bookings require
-            explicit venue partner confirmation before being marked Confirmed.
+            Browse current listings. Every slot request is subject to venue confirmation before it is considered confirmed.
           </p>
         </div>
         <Link
@@ -84,7 +109,7 @@ export default function VenuesPage() {
             onChange={(e) => setCity(e.target.value)}
             className="px-4 py-2.5 rounded-xl bg-black/40 border border-white/15 text-sm text-white"
           >
-            {CITIES.map((c) => (
+            {cities.map((c) => (
               <option key={c} value={c}>
                 {c}
               </option>
@@ -109,9 +134,17 @@ export default function VenuesPage() {
       </div>
 
       {/* Results */}
-      {filteredVenues.length === 0 ? (
+      {errorMessage ? (
+        <div role="alert" className="glass-card rounded-2xl p-8 text-center text-rose-200">
+          {errorMessage}
+        </div>
+      ) : loading ? (
+        <div className="glass-card rounded-2xl p-12 text-center text-slate-400" role="status">
+          Loading venue listings…
+        </div>
+      ) : filteredVenues.length === 0 ? (
         <div className="glass-card rounded-2xl p-12 text-center text-slate-400">
-          No demo venues match your current filters. Try selecting &ldquo;All Cities&rdquo;.
+          No venues match your current filters. Try changing your search.
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -134,7 +167,7 @@ export default function VenuesPage() {
                       {venue.category.replace("_", " ")}
                     </span>
                     <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-amber-500/20 border border-amber-400/40 text-amber-200">
-                      Demo Venue
+                      {venue.isDemo ? "Sample Listing" : "Partner Listing"}
                     </span>
                   </div>
 
@@ -143,7 +176,9 @@ export default function VenuesPage() {
                       <h2 className="font-semibold text-lg text-white leading-snug">
                         {venue.name}
                       </h2>
-                      <span className="text-xs font-semibold text-amber-400">★ {venue.rating}</span>
+                      {venue.rating > 0 && (
+                        <span className="text-xs font-semibold text-amber-400">★ {venue.rating}</span>
+                      )}
                     </div>
                     <p className="text-xs text-slate-400 flex items-center gap-1.5">
                       <MapPin className="w-3.5 h-3.5 text-purple-400" />
@@ -161,7 +196,7 @@ export default function VenuesPage() {
                   <div>
                     <span className="text-[11px] text-slate-400 block">From</span>
                     <span className="text-base font-bold text-white">
-                      ₹{minPrice.toLocaleString("en-IN")}
+                      {Number.isFinite(minPrice) ? `₹${minPrice.toLocaleString("en-IN")}` : "Contact"}
                     </span>
                   </div>
                   <div className="flex items-center gap-2">

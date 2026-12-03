@@ -24,6 +24,7 @@ export interface AdminBooking {
   createdAt: string;
   slotDate: string;
   slotTime: string;
+  isDemoVenue: boolean;
 }
 
 export interface AdminPayment {
@@ -51,6 +52,7 @@ export interface AdminVenue {
   city: string;
   category: string;
   isActive: boolean;
+  isDemo: boolean;
 }
 
 interface AdminConsoleProps {
@@ -74,6 +76,7 @@ export default function AdminConsole({
 }: AdminConsoleProps) {
   const router = useRouter();
   const [pendingUserId, setPendingUserId] = useState<string | null>(null);
+  const [pendingBookingId, setPendingBookingId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const updateRole = async (userId: string, role: string) => {
@@ -93,6 +96,22 @@ export default function AdminConsole({
     }
 
     setPendingUserId(null);
+  };
+
+  const updateBookingStatus = async (bookingId: string, status: string) => {
+    setPendingBookingId(bookingId);
+    setMessage(null);
+    const { error } = await createClient().rpc("admin_set_booking_status", {
+      p_booking_id: bookingId,
+      p_status: status,
+    });
+    if (error) {
+      setMessage(`Booking update failed: ${error.message}`);
+    } else {
+      setMessage("Booking status updated.");
+      router.refresh();
+    }
+    setPendingBookingId(null);
   };
 
   const accountEmail = (userId: string) =>
@@ -227,7 +246,7 @@ export default function AdminConsole({
                   <th className="pb-3 pr-4">Customer</th>
                   <th className="pb-3 pr-4">Date / Slot</th>
                   <th className="pb-3 pr-4">Amount</th>
-                  <th className="pb-3">Status</th>
+                  <th className="pb-3">Status / action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
@@ -243,7 +262,23 @@ export default function AdminConsole({
                     <td className="py-3 pr-4 text-white">
                       ₹{booking.totalAmountInr.toLocaleString("en-IN")}
                     </td>
-                    <td className="py-3 text-slate-200">{booking.status}</td>
+                    <td className="py-3">
+                      <select
+                        aria-label={`Set status for booking ${booking.bookingReference}`}
+                        value={booking.status}
+                        disabled={pendingBookingId === booking.id}
+                        onChange={(event) => void updateBookingStatus(booking.id, event.target.value)}
+                        className="rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-xs text-white disabled:opacity-50"
+                      >
+                        {[booking.status, "Awaiting Venue Confirmation", "Payment Pending", "Rejected", "Completed"]
+                          .filter((status, index, list) => list.indexOf(status) === index)
+                          .filter((status) => status !== "Payment Pending" || !booking.isDemoVenue || status === booking.status)
+                          .map((status) => <option key={status} value={status}>{status}</option>)}
+                      </select>
+                      {booking.isDemoVenue && (
+                        <p className="mt-1 text-[10px] text-amber-300">Sample listing; payment approval disabled.</p>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>

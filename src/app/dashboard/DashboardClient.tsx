@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import Script from "next/script";
 import {
   Sparkles,
   CalendarCheck,
@@ -12,12 +13,37 @@ import {
   MessageSquare,
   Film,
 } from "lucide-react";
-import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
-import { getAccountStorageKey } from "@/lib/account-storage";
+import { createClient } from "@/lib/supabase/client";
 import { BookingRecord, SurpriseProject } from "@/lib/types";
 
 interface DashboardClientProps {
   accountId: string | null;
+}
+
+interface RazorpayCheckoutOptions {
+  key: string;
+  amount: number;
+  currency: string;
+  name: string;
+  description: string;
+  order_id: string;
+  handler: (response: {
+    razorpay_order_id: string;
+    razorpay_payment_id: string;
+    razorpay_signature: string;
+  }) => void;
+  modal: { ondismiss: () => void };
+}
+
+interface RazorpayCheckoutInstance {
+  open(): void;
+  on(event: "payment.failed", handler: (response: { error?: { description?: string } }) => void): void;
+}
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: RazorpayCheckoutOptions) => RazorpayCheckoutInstance;
+  }
 }
 
 export default function DashboardClient({ accountId }: DashboardClientProps) {
@@ -26,86 +52,204 @@ export default function DashboardClient({ accountId }: DashboardClientProps) {
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [payingBookingId, setPayingBookingId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     const loadAccountData = async () => {
-      let activeAccountId = accountId;
-      if (!isSupabaseConfigured()) {
-        try {
-          const demoUser = JSON.parse(localStorage.getItem("surprizo_demo_user") || "null");
-          if (!demoUser?.email) {
-            router.replace("/auth");
-            return;
-          }
-          activeAccountId = `demo:${demoUser.email.toLowerCase()}`;
-          localStorage.setItem("surprizo_account_id", activeAccountId);
-        } catch {
-          setErrorMessage("Unable to read this demo account.");
-          setReady(true);
-          return;
-        }
-      }
-
-      if (!activeAccountId) {
-        setErrorMessage("Sign in to view your account data.");
-        setReady(true);
+      if (!accountId) {
+        router.replace("/auth");
         return;
       }
 
-      localStorage.setItem("surprizo_account_id", activeAccountId);
+      const client = createClient();
+      const [projectsResult, bookingsResult] = await Promise.all([
+        client
+          .from("surprise_projects")
+          .select("id, category_slug, template_slug, title, receiver_name, sender_name, personal_message, custom_text, music_track, status, share_code, created_at, surprise_media(id, file_name, media_type, file_size_bytes)")
+          .eq("user_id", accountId)
+          .order("created_at", { ascending: false }),
+        client
+          .from("bookings")
+          .select("id, booking_reference, project_id, venue_id, screen_id, slot_date, slot_time, campaign_duration_seconds, base_amount_inr, gst_amount_inr, total_amount_inr, status, created_at, venues(name, city, is_demo), screens(name), surprise_projects(title), payments(status)")
+          .eq("user_id", accountId)
+          .order("created_at", { ascending: false }),
+      ]);
 
-      try {
-        const storedProjects = JSON.parse(
-          localStorage.getItem(getAccountStorageKey("surprizo_projects")) || "[]"
-        ) as SurpriseProject[];
-        const storedBookings = JSON.parse(
-          localStorage.getItem(getAccountStorageKey("surprizo_bookings")) || "[]"
-        ) as BookingRecord[];
-        if (active) {
-          setProjects(storedProjects);
-          setBookings(storedBookings);
-        }
-      } catch {
-        if (active) setErrorMessage("Saved account data could not be read.");
-      } finally {
-        if (active) setReady(true);
-      }
+      if (projectsResult.error) throw new Error(`Unable to load projects: ${projectsResult.error.message}`);
+      if (bookingsResult.error) throw new Error(`Unable to load bookings: ${bookingsResult.error.message}`);
+      if (!active) return;
+
+      setProjects((projectsResult.data || []).map((project) => ({
+        id: project.id,
+        categorySlug: project.category_slug,
+        templateSlug: project.template_slug,
+        title: project.title,
+        receiverName: project.receiver_name,
+        senderName: project.sender_name,
+        personalMessage: project.personal_message,
+        customText: project.custom_text || "",
+        musicTrack: project.music_track || "",
+        media: (project.surprise_media || []).map((item) => ({
+          id: item.id,
+          name: item.file_name,
+          type: item.media_type === "video" ? "video" as const : "image" as const,
+          url: "",
+          sizeBytes: item.file_size_bytes,
+        })),
+        status: project.status,
+        shareCode: project.share_code,
+        createdAt: project.created_at,
+      })));
+
+      setBookings((bookingsResult.data || []).map((booking) => {
+        const venue = Array.isArray(booking.venues) ? booking.venues[0] : booking.venues;
+        const screen = Array.isArray(booking.screens) ? booking.screens[0] : booking.screens;
+        const project = Array.isArray(booking.surprise_projects)
+          ? booking.surprise_projects[0]
+          : booking.surprise_projects;
+        const payment = Array.isArray(booking.payments) ? booking.payments[0] : booking.payments;
+        return {
+          id: booking.id,
+          bookingReference: booking.booking_reference,
+          projectId: booking.project_id,
+          projectTitle: project?.title || "Surprise project",
+          venueId: booking.venue_id,
+          venueName: venue?.name || "Venue",
+          screenName: screen?.name || "Screen",
+          city: venue?.city || "",
+          slotDate: booking.slot_date,
+          slotTime: booking.slot_time,
+          campaignDurationSeconds: booking.campaign_duration_seconds,
+          baseAmountInr: booking.base_amount_inr,
+          gstAmountInr: booking.gst_amount_inr,
+          totalAmountInr: booking.total_amount_inr,
+          status: booking.status,
+          paymentStatus: payment?.status || "unpaid",
+          isDemoBooking: venue?.is_demo ?? false,
+          createdAt: booking.created_at,
+        };
+      }));
     };
 
-    void loadAccountData();
+    void loadAccountData()
+      .catch((error: unknown) => {
+        if (active) setErrorMessage(error instanceof Error ? error.message : "Unable to load account data.");
+      })
+      .finally(() => {
+        if (active) setReady(true);
+      });
     return () => {
       active = false;
     };
   }, [accountId, router]);
 
   const cancelBooking = async (booking: BookingRecord) => {
-    if (isSupabaseConfigured()) {
-      const { error } = await createClient().rpc("record_user_activity", {
-        p_event_type: "payment_cancelled",
-        p_booking_reference: booking.bookingReference,
-        p_amount_inr: booking.totalAmountInr,
-      });
-
-      if (error) {
-        setErrorMessage(`Cancellation activity could not be recorded: ${error.message}`);
-        return;
-      }
+    setErrorMessage(null);
+    if (!window.confirm("Cancel this booking request? Paid bookings require support-assisted review.")) {
+      return;
     }
 
-    const updatedBookings = bookings.map((item) =>
-      item.id === booking.id ? { ...item, status: "Rejected" as const } : item
+    const { error } = await createClient().rpc("cancel_booking_request", {
+      p_booking_id: booking.id,
+    });
+    if (error) {
+      setErrorMessage(`Unable to cancel booking: ${error.message}`);
+      return;
+    }
+    setBookings((current) =>
+      current.map((item) => item.id === booking.id ? { ...item, status: "Cancelled" } : item)
     );
-    setBookings(updatedBookings);
-    localStorage.setItem(
-      getAccountStorageKey("surprizo_bookings"),
-      JSON.stringify(updatedBookings)
-    );
+  };
+
+  const startPayment = async (booking: BookingRecord) => {
+    setErrorMessage(null);
+    setPayingBookingId(booking.id);
+
+    try {
+      const orderResponse = await fetch("/api/payments/create-order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bookingId: booking.id }),
+      });
+      const orderData = await orderResponse.json();
+      if (!orderResponse.ok) throw new Error(orderData.error || "Unable to start payment.");
+      if (!window.Razorpay) throw new Error("Secure checkout did not load. Please try again.");
+      let verificationStarted = false;
+
+      const checkout = new window.Razorpay({
+        key: orderData.keyId,
+        amount: orderData.amount,
+        currency: orderData.currency,
+        name: "SURPRIZO",
+        description: `Booking ${booking.bookingReference}`,
+        order_id: orderData.orderId,
+        handler: async (response) => {
+          verificationStarted = true;
+          try {
+            const verificationResponse = await fetch("/api/payments/verify", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(response),
+            });
+            const verificationData = await verificationResponse.json();
+            if (!verificationResponse.ok) {
+              setErrorMessage(verificationData.error || "Payment could not be verified.");
+              return;
+            }
+            setBookings((current) =>
+              current.map((item) =>
+                item.id === booking.id
+                  ? { ...item, status: "Confirmed", paymentStatus: "captured" }
+                  : item
+              )
+            );
+            router.refresh();
+          } catch (error) {
+            setErrorMessage(error instanceof Error ? error.message : "Payment verification failed.");
+          } finally {
+            setPayingBookingId(null);
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            if (!verificationStarted) {
+              void createClient().rpc("fail_razorpay_order", {
+                p_razorpay_order_id: orderData.orderId,
+              }).then(({ error }) => {
+                if (error) setErrorMessage(`Checkout was closed but the payment state could not be updated: ${error.message}`);
+              });
+              void createClient().rpc("record_user_activity", {
+                p_event_type: "payment_cancelled",
+                p_booking_reference: booking.bookingReference,
+                p_amount_inr: booking.totalAmountInr,
+              }).then(({ error }) => {
+                if (error) setErrorMessage(`Checkout closed but activity was not recorded: ${error.message}`);
+              });
+            }
+            setPayingBookingId(null);
+          },
+        },
+      });
+      checkout.on("payment.failed", (response) => {
+        setErrorMessage(response.error?.description || "Payment failed. No booking confirmation was recorded.");
+        void createClient().rpc("fail_razorpay_order", {
+          p_razorpay_order_id: orderData.orderId,
+        }).then(({ error }) => {
+          if (error) setErrorMessage(`Payment failed but its state could not be updated: ${error.message}`);
+        });
+        setPayingBookingId(null);
+      });
+      checkout.open();
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "Unable to start payment.");
+      setPayingBookingId(null);
+    }
   };
 
   const downloadReceipt = (booking: BookingRecord) => {
     const content = [
-      "SURPRIZO - BOOKING RECEIPT (DEMO / TEST MODE)",
+      "SURPRIZO - BOOKING REQUEST RECEIPT",
       `Reference: ${booking.bookingReference}`,
       `Surprise: ${booking.projectTitle}`,
       `Venue: ${booking.venueName} (${booking.city})`,
@@ -129,6 +273,8 @@ export default function DashboardClient({ accountId }: DashboardClientProps) {
   }
 
   return (
+    <>
+    <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" />
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-10">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -150,11 +296,6 @@ export default function DashboardClient({ accountId }: DashboardClientProps) {
           {errorMessage}
         </p>
       )}
-
-      <p className="text-xs text-slate-500">
-        Surprise drafts and demo bookings are saved in this browser and scoped to this signed-in account.
-        Live venue and payment records require the production integrations to be configured.
-      </p>
 
       <section className="space-y-4">
         <h2 className="text-xl font-semibold flex items-center gap-2">
@@ -232,13 +373,26 @@ export default function DashboardClient({ accountId }: DashboardClientProps) {
                   >
                     <Download className="w-3.5 h-3.5" /> Receipt
                   </button>
-                  {booking.status !== "Rejected" && (
-                    <button
-                      onClick={() => void cancelBooking(booking)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
-                    >
-                      <XCircle className="w-3.5 h-3.5" /> Cancel
-                    </button>
+                  {booking.status !== "Rejected" && booking.status !== "Cancelled" && (
+                    <>
+                      {booking.status === "Payment Pending" && (
+                        <button
+                          onClick={() => void startPayment(booking)}
+                          disabled={payingBookingId === booking.id}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-50"
+                        >
+                          {payingBookingId === booking.id ? "Opening checkout…" : "Pay securely"}
+                        </button>
+                      )}
+                      {!["Confirmed", "Scheduled", "Completed"].includes(booking.status) && (
+                        <button
+                          onClick={() => void cancelBooking(booking)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
+                        >
+                          <XCircle className="w-3.5 h-3.5" /> Cancel
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
@@ -265,5 +419,6 @@ export default function DashboardClient({ accountId }: DashboardClientProps) {
         </a>
       </div>
     </div>
+    </>
   );
 }

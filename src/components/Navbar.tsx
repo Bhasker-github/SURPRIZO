@@ -34,22 +34,10 @@ export function Navbar() {
     let active = true;
 
     const clearAccount = () => {
-      localStorage.removeItem("surprizo_account_id");
       if (active) setRole(null);
     };
 
     if (!isSupabaseConfigured()) {
-      try {
-        const demoUser = JSON.parse(localStorage.getItem("surprizo_demo_user") || "null");
-        if (demoUser?.email && active) {
-          localStorage.setItem("surprizo_account_id", `demo:${demoUser.email.toLowerCase()}`);
-          setRole("customer");
-        }
-      } catch {
-        localStorage.removeItem("surprizo_demo_user");
-        clearAccount();
-      }
-
       return () => {
         active = false;
       };
@@ -71,7 +59,6 @@ export function Navbar() {
       }
 
       if (["customer", "admin", "network", "venue_partner"].includes(profile.role)) {
-        localStorage.setItem("surprizo_account_id", userId);
         setRole(profile.role as AccountRole);
       } else {
         setAuthMessage("This account role is not supported.");
@@ -118,9 +105,6 @@ export function Navbar() {
       }
     }
 
-    localStorage.removeItem("surprizo_demo_user");
-    localStorage.removeItem("surprizo_account_id");
-    document.cookie = "surprizo_demo_session=; Path=/; Max-Age=0; SameSite=Lax";
     setRole(null);
     setMobileOpen(false);
     window.location.assign("/");
@@ -264,7 +248,7 @@ export function Navbar() {
             ) : (
               <ShieldCheck className="w-4 h-4 text-amber-400" />
             )}
-            <span>{role ? `${role} account` : "Demo Mode Active — No real venue bookings charged"}</span>
+            <span>{role ? `${role} account` : "Venue requests require partner confirmation"}</span>
           </div>
         </div>
       )}

@@ -2,7 +2,9 @@ import React from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { MapPin, Monitor, Clock, CheckCircle2, ArrowLeft, CalendarCheck } from "lucide-react";
-import { DEMO_VENUES } from "@/lib/demo-data";
+import { fetchVenueById } from "@/lib/catalog";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { isSupabaseConfigured } from "@/lib/supabase/client";
 
 export default async function VenueDetailPage({
   params,
@@ -10,7 +12,11 @@ export default async function VenueDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const venue = DEMO_VENUES.find((v) => v.id === id);
+  if (!isSupabaseConfigured()) {
+    throw new Error("Venue listings are unavailable until Supabase is configured.");
+  }
+  const supabase = await createServerSupabaseClient();
+  const venue = await fetchVenueById(id, supabase);
   if (!venue) return notFound();
 
   return (
@@ -29,7 +35,7 @@ export default async function VenueDetailPage({
           <div className="absolute bottom-6 left-6 right-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
               <span className="px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/20 border border-amber-400/40 text-amber-200">
-                Demo Venue Listing
+                {venue.isDemo ? "Sample Venue Listing" : "Partner Venue"}
               </span>
               <h1 className="text-2xl sm:text-4xl font-bold text-white mt-2">{venue.name}</h1>
               <p className="text-sm text-slate-300 flex items-center gap-1.5 mt-1">
@@ -78,16 +84,10 @@ export default async function VenueDetailPage({
 
           <div>
             <h2 className="text-xl font-semibold mb-3">Indicative Daily Time Slots</h2>
-            <div className="flex flex-wrap gap-2.5">
-              {venue.availableSlots.map((slot) => (
-                <span
-                  key={slot}
-                  className="px-4 py-2 rounded-xl text-xs font-medium bg-white/5 border border-white/10 text-slate-200"
-                >
-                  {slot}
-                </span>
-              ))}
-            </div>
+            <p className="text-sm text-slate-400">
+              Choose a preferred date and time when requesting a booking. The venue must confirm
+              availability before your booking is finalized.
+            </p>
           </div>
         </div>
       </div>

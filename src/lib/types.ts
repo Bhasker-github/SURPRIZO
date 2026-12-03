@@ -6,7 +6,8 @@ export type BookingStatus =
   | "Confirmed"
   | "Scheduled"
   | "Completed"
-  | "Rejected";
+  | "Rejected"
+  | "Cancelled";
 
 export type VenueCategory = "cinema" | "mall" | "billboard" | "event_screen";
 
@@ -25,6 +26,7 @@ export interface PresentationTemplate {
   accentGradient: string;
   badgeColor: string;
   animationStyle: string;
+  accentColor?: string;
 }
 
 export interface ScreenInfo {
@@ -62,6 +64,7 @@ export interface UploadedMediaItem {
   url: string;
   sizeBytes: number;
   durationSeconds?: number;
+  file?: File;
 }
 
 export interface SurpriseProject {
@@ -96,7 +99,7 @@ export interface BookingRecord {
   gstAmountInr: number;
   totalAmountInr: number;
   status: BookingStatus;
-  paymentStatus: "unpaid" | "test_authorized" | "captured" | "refunded";
+  paymentStatus: "unpaid" | "created" | "authorized" | "captured" | "failed" | "refunded";
   isDemoBooking: boolean;
   createdAt: string;
 }

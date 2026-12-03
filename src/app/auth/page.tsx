@@ -165,7 +165,6 @@ export default function AuthPage() {
         return;
       }
 
-      localStorage.setItem("surprizo_account_id", data.user.id);
       router.replace(
         profile.role === "admin"
           ? "/admin"

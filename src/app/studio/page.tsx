@@ -3,7 +3,6 @@
 import React, { useState, useEffect, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
-import { QRCodeSVG } from "qrcode.react";
 import {
   Sparkles,
   Upload,
@@ -16,25 +15,18 @@ import {
   AlertCircle,
   Music,
   Clock,
-  Share2,
   ArrowRight,
   ArrowLeft,
   Save,
   Film,
 } from "lucide-react";
-import { SURPRISE_CATEGORIES, PRESENTATION_TEMPLATES } from "@/lib/demo-data";
+import { fetchCategories, fetchTemplates } from "@/lib/catalog";
 import { UploadedMediaItem, SurpriseProject } from "@/lib/types";
-import { getAccountStorageKey } from "@/lib/account-storage";
+import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 
 const MAX_FILE_SIZE_MB = 25;
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "video/mp4", "video/quicktime"];
-const MUSIC_TRACKS = [
-  "None (Use Video Audio / Silent)",
-  "Cinematic Piano & Strings (Royalty-Free)",
-  "Warm Acoustic Celebration (Royalty-Free)",
-  "Epic Film Premiere Brass (Royalty-Free)",
-  "Soft Romantic Guitar (Royalty-Free)",
-];
+const MUSIC_TRACKS = ["Use video audio / no added track"];
 
 function StudioContent() {
   const searchParams = useSearchParams();
@@ -43,35 +35,56 @@ function StudioContent() {
 
   const [step, setStep] = useState(1);
   const [categorySlug, setCategorySlug] = useState(initialOccasion);
-  const [title, setTitle] = useState("A Big Screen Birthday Wish");
+  const [title, setTitle] = useState("");
   const [receiverName, setReceiverName] = useState("");
   const [senderName, setSenderName] = useState("");
   const [personalMessage, setPersonalMessage] = useState("");
   const [customText, setCustomText] = useState("");
-  const [musicTrack, setMusicTrack] = useState(MUSIC_TRACKS[1]);
+  const [musicTrack, setMusicTrack] = useState(MUSIC_TRACKS[0]);
   const [templateSlug, setTemplateSlug] = useState("cinematic");
-
-  const [media, setMedia] = useState<UploadedMediaItem[]>([
-    {
-      id: "sample-1",
-      name: "celebration-sample.jpg",
-      type: "image",
-      url: "https://images.unsplash.com/photo-1530103862676-de8c9debad1d?auto=format&fit=crop&w=1200&q=80",
-      sizeBytes: 420000,
-    },
-  ]);
+  const [categories, setCategories] = useState<Awaited<ReturnType<typeof fetchCategories>>>([]);
+  const [templates, setTemplates] = useState<Awaited<ReturnType<typeof fetchTemplates>>>([]);
+  const [media, setMedia] = useState<UploadedMediaItem[]>([]);
 
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   // Preview state
   const [isPlaying, setIsPlaying] = useState(true);
   const [activeSlide, setActiveSlide] = useState(0);
-  const [showQr, setShowQr] = useState(false);
 
-  const selectedTemplate =
-    PRESENTATION_TEMPLATES.find((t) => t.slug === templateSlug) || PRESENTATION_TEMPLATES[1];
+  const selectedTemplate = templates.find((t) => t.slug === templateSlug) || templates[0];
+
+  useEffect(() => {
+    let active = true;
+    if (!isSupabaseConfigured()) {
+      setErrorMsg("Studio requires Supabase to be configured.");
+      return;
+    }
+
+    const client = createClient();
+    void Promise.all([fetchCategories(client), fetchTemplates(client)])
+      .then(([loadedCategories, loadedTemplates]) => {
+        if (!active) return;
+        setCategories(loadedCategories);
+        setTemplates(loadedTemplates);
+        if (!loadedCategories.some((category) => category.slug === initialOccasion) && loadedCategories[0]) {
+          setCategorySlug(loadedCategories[0].slug);
+        }
+        if (!loadedTemplates.some((template) => template.slug === templateSlug) && loadedTemplates[0]) {
+          setTemplateSlug(loadedTemplates[0].slug);
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) setErrorMsg(error instanceof Error ? error.message : "Unable to load studio options.");
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [initialOccasion]);
 
   useEffect(() => {
     if (!isPlaying || media.length <= 1) return;
@@ -97,29 +110,17 @@ function StudioContent() {
       }
     }
 
-    setUploadProgress(15);
-    const interval = setInterval(() => {
-      setUploadProgress((prev) => {
-        if (prev === null || prev >= 100) {
-          clearInterval(interval);
-          return null;
-        }
-        return prev + 25;
-      });
-    }, 150);
-
     const newItems: UploadedMediaItem[] = files.map((file) => ({
       id: `media-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       name: file.name,
       type: file.type.startsWith("video/") ? "video" : "image",
       url: URL.createObjectURL(file),
       sizeBytes: file.size,
+      file,
     }));
 
-    setTimeout(() => {
-      setMedia((prev) => [...prev, ...newItems]);
-      setUploadProgress(null);
-    }, 650);
+    setMedia((prev) => [...prev, ...newItems]);
+    e.target.value = "";
   };
 
   const moveMedia = (index: number, direction: -1 | 1) => {
@@ -135,34 +136,115 @@ function StudioContent() {
     setActiveSlide(0);
   };
 
-  const saveProject = (goToBook: boolean) => {
-    const project: SurpriseProject = {
-      id: `proj-${Date.now()}`,
-      categorySlug,
-      templateSlug,
-      title: title || "Untitled Big Screen Surprise",
-      receiverName: receiverName || "Someone Special",
-      senderName: senderName || "With Love",
-      personalMessage:
-        personalMessage || "Some moments deserve the biggest screen in town.",
-      customText,
-      musicTrack,
-      media,
-      status: goToBook ? "ready" : "draft",
-      shareCode: Math.random().toString(36).substring(2, 10),
-      createdAt: new Date().toISOString(),
-    };
+  const saveProject = async (goToBook: boolean) => {
+    setErrorMsg(null);
+    if (!title.trim() || !receiverName.trim() || !senderName.trim() || !personalMessage.trim()) {
+      setErrorMsg("Add a title, receiver, sender, and personal message before saving.");
+      setStep(2);
+      return;
+    }
+    if (!categorySlug || !templateSlug) {
+      setErrorMsg("Choose an occasion and presentation template before saving.");
+      return;
+    }
 
-    const storageKey = getAccountStorageKey("surprizo_projects");
-    const existing = JSON.parse(localStorage.getItem(storageKey) || "[]");
-    localStorage.setItem(storageKey, JSON.stringify([project, ...existing]));
-    localStorage.setItem(getAccountStorageKey("surprizo_active_project"), JSON.stringify(project));
+    setSaving(true);
+    setUploadProgress(media.some((item) => item.file) ? 5 : null);
+    const client = createClient();
+    let projectId: string | null = null;
+    const uploadedPaths: string[] = [];
 
-    if (goToBook) {
-      router.push("/book");
-    } else {
-      setSavedNotice("Draft saved to your Customer Dashboard!");
-      setTimeout(() => setSavedNotice(null), 3500);
+    try {
+      const { data: authData, error: authError } = await client.auth.getUser();
+      if (authError) throw new Error(`Unable to verify your account: ${authError.message}`);
+      if (!authData.user) {
+        router.push("/auth");
+        return;
+      }
+
+      const { data: projectData, error: projectError } = await client
+        .from("surprise_projects")
+        .insert({
+          user_id: authData.user.id,
+          category_slug: categorySlug,
+          template_slug: templateSlug,
+          title: title.trim(),
+          receiver_name: receiverName.trim(),
+          sender_name: senderName.trim(),
+          personal_message: personalMessage.trim(),
+          custom_text: customText.trim() || null,
+          music_track: musicTrack,
+          status: goToBook ? "ready" : "draft",
+        })
+        .select("id")
+        .single();
+      if (projectError) throw new Error(`Unable to save the project: ${projectError.message}`);
+      const savedProjectId = projectData.id;
+      projectId = savedProjectId;
+
+      const mediaRows = [];
+      for (const [index, item] of media.entries()) {
+        if (!item.file) continue;
+        setUploadProgress(Math.min(95, Math.round(((index + 1) / media.length) * 90)));
+        const safeName = item.file.name.replace(/[^\w.-]/g, "_");
+        const storagePath = `${authData.user.id}/${savedProjectId}/${crypto.randomUUID()}-${safeName}`;
+        const { error: uploadError } = await client.storage
+          .from("surprise-media")
+          .upload(storagePath, item.file, { contentType: item.file.type, upsert: false });
+        if (uploadError) throw new Error(`Unable to upload ${item.name}: ${uploadError.message}`);
+        uploadedPaths.push(storagePath);
+        mediaRows.push({
+          project_id: savedProjectId,
+          user_id: authData.user.id,
+          media_type: item.type,
+          storage_path: storagePath,
+          file_name: item.name,
+          file_size_bytes: item.sizeBytes,
+          mime_type: item.file.type,
+          sort_order: index,
+        });
+      }
+
+      if (mediaRows.length) {
+        const { error: mediaError } = await client.from("surprise_media").insert(mediaRows);
+        if (mediaError) throw new Error(`Project was saved but media details could not be recorded: ${mediaError.message}`);
+      }
+
+      const project: SurpriseProject = {
+        id: savedProjectId,
+        categorySlug,
+        templateSlug,
+        title: title.trim(),
+        receiverName: receiverName.trim(),
+        senderName: senderName.trim(),
+        personalMessage: personalMessage.trim(),
+        customText: customText.trim(),
+        musicTrack,
+        media,
+        status: goToBook ? "ready" : "draft",
+        shareCode: "",
+        createdAt: new Date().toISOString(),
+      };
+
+      if (goToBook) {
+        router.push(`/book?projectId=${encodeURIComponent(project.id)}`);
+      } else {
+        setSavedNotice("Project saved securely to your account.");
+        setTimeout(() => setSavedNotice(null), 3500);
+      }
+    } catch (error) {
+      if (uploadedPaths.length) {
+        const { error: cleanupError } = await client.storage.from("surprise-media").remove(uploadedPaths);
+        if (cleanupError) console.error("Unable to clean up project media after save failure:", cleanupError);
+      }
+      if (projectId) {
+        const { error: cleanupError } = await client.from("surprise_projects").delete().eq("id", projectId);
+        if (cleanupError) console.error("Unable to clean up project after save failure:", cleanupError);
+      }
+      setErrorMsg(error instanceof Error ? error.message : "The project could not be saved.");
+    } finally {
+      setSaving(false);
+      setUploadProgress(null);
     }
   };
 
@@ -209,13 +291,18 @@ function StudioContent() {
           <CheckCircle2 className="w-4 h-4" /> {savedNotice}
         </div>
       )}
+      {errorMsg && (
+        <p role="alert" className="mb-6 rounded-xl border border-rose-400/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+          {errorMsg}
+        </p>
+      )}
 
       {/* STEP 1: OCCASION */}
       {step === 1 && (
         <div className="glass-card rounded-3xl p-6 sm:p-8 space-y-6">
           <h2 className="text-xl font-semibold">Step 1: Select Occasion</h2>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-            {SURPRISE_CATEGORIES.map((cat) => {
+            {categories.map((cat) => {
               const selected = categorySlug === cat.slug;
               return (
                 <button
@@ -235,6 +322,9 @@ function StudioContent() {
               );
             })}
           </div>
+          {categories.length === 0 && (
+            <p className="text-sm text-slate-400">No occasions are available in the catalog yet.</p>
+          )}
           <div className="flex justify-end">
             <button
               onClick={() => setStep(2)}
@@ -351,7 +441,7 @@ function StudioContent() {
           {uploadProgress !== null && (
             <div className="space-y-1.5">
               <div className="flex justify-between text-xs text-slate-300">
-                <span>Validating & encrypting media...</span>
+                <span>Uploading project media to private storage…</span>
                 <span>{uploadProgress}%</span>
               </div>
               <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
@@ -407,7 +497,7 @@ function StudioContent() {
 
           <div className="pt-4 border-t border-white/10">
             <label className="flex items-center gap-2 text-xs text-slate-300 mb-2">
-              <Music className="w-4 h-4 text-amber-400" /> Background Music (Where Licensing Permits)
+              <Music className="w-4 h-4 text-amber-400" /> Audio
             </label>
             <select
               value={musicTrack}
@@ -443,8 +533,10 @@ function StudioContent() {
       {step === 4 && (
         <div className="glass-card rounded-3xl p-6 sm:p-8 space-y-6">
           <h2 className="text-xl font-semibold">Step 4: Choose Presentation Template</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {PRESENTATION_TEMPLATES.map((tpl) => {
+          {templates.length === 0 ? (
+            <p className="text-sm text-slate-400">No presentation templates are available in the catalog yet.</p>
+          ) : <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {templates.map((tpl) => {
               const selected = templateSlug === tpl.slug;
               return (
                 <button
@@ -464,7 +556,7 @@ function StudioContent() {
                 </button>
               );
             })}
-          </div>
+          </div>}
           <div className="flex justify-between pt-2">
             <button
               onClick={() => setStep(3)}
@@ -488,8 +580,8 @@ function StudioContent() {
           <div className="glass-card-gold rounded-3xl p-4 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
               <div className="flex items-center gap-2">
-                <span className={`px-3 py-1 rounded-full text-xs border ${selectedTemplate.badgeColor}`}>
-                  {selectedTemplate.name} Template
+                <span className={`px-3 py-1 rounded-full text-xs border ${selectedTemplate?.badgeColor || ""}`}>
+                  {selectedTemplate?.name || "Preview"} Template
                 </span>
                 <span className="text-xs text-slate-400 flex items-center gap-1">
                   <Clock className="w-3.5 h-3.5 text-amber-400" /> 16:9 Cinema Aspect Ratio
@@ -502,12 +594,6 @@ function StudioContent() {
                 >
                   {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                   {isPlaying ? "Pause" : "Play"}
-                </button>
-                <button
-                  onClick={() => setShowQr(!showQr)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-purple-600/30 border border-purple-500/40 text-xs font-medium text-purple-200"
-                >
-                  <Share2 className="w-3.5 h-3.5" /> Share QR
                 </button>
               </div>
             </div>
@@ -561,17 +647,6 @@ function StudioContent() {
               </div>
             </div>
 
-            {showQr && (
-              <div className="mt-4 p-4 rounded-2xl bg-black/50 border border-white/10 flex flex-col sm:flex-row items-center gap-4">
-                <div className="p-2 bg-white rounded-xl">
-                  <QRCodeSVG value={`https://surprizo.in/preview/${encodeURIComponent(title)}`} size={96} />
-                </div>
-                <div className="text-xs text-slate-300 space-y-1">
-                  <p className="font-semibold text-white text-sm">Shareable Surprise Preview QR</p>
-                  <p>Scan to preview this surprise concept on mobile. Private media remains protected.</p>
-                </div>
-              </div>
-            )}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -584,15 +659,17 @@ function StudioContent() {
             <div className="flex flex-wrap items-center gap-3">
               <button
                 onClick={() => saveProject(false)}
+                disabled={saving}
                 className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold glass-card hover:bg-white/10"
               >
-                <Save className="w-4 h-4 text-amber-400" /> Save as Draft
+                <Save className="w-4 h-4 text-amber-400" /> {saving ? "Saving…" : "Save as Draft"}
               </button>
               <button
                 onClick={() => saveProject(true)}
+                disabled={saving}
                 className="inline-flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-semibold bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white shadow-lg shadow-purple-600/25"
               >
-                Proceed to Venue & Booking <ArrowRight className="w-4 h-4" />
+                {saving ? "Saving…" : "Proceed to Venue & Booking"} <ArrowRight className="w-4 h-4" />
               </button>
             </div>
           </div>

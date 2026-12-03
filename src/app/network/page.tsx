@@ -16,6 +16,7 @@ const EVENT_LABELS: Record<string, string> = {
   sign_in_succeeded: "Signed in",
   checkout_started: "Checkout started",
   payment_cancelled: "Payment cancelled by user",
+  booking_cancelled: "Booking cancelled by customer",
 };
 
 export default async function NetworkMonitorPage() {
@@ -55,9 +56,13 @@ export default async function NetworkMonitorPage() {
         </div>
         <div className="glass-card rounded-2xl p-5">
           <CreditCard className="h-5 w-5 text-amber-300" />
-          <p className="mt-3 text-xs text-slate-400">User payment cancellations</p>
+          <p className="mt-3 text-xs text-slate-400">Customer cancellations</p>
           <p className="text-2xl font-bold">
-            {events.filter((event) => event.event_type === "payment_cancelled").length}
+            {
+              events.filter((event) =>
+                ["booking_cancelled", "payment_cancelled"].includes(event.event_type)
+              ).length
+            }
           </p>
         </div>
       </div>

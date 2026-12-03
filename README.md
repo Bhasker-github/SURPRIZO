@@ -62,12 +62,14 @@ The first page is the sign-in/sign-up screen. All application pages require a Su
    - `20261203030000_authenticated_booking_workflows.sql`
    These migrations seed the sample catalog into Supabase, set read policies, create the private media bucket and storage policies, and install authenticated booking/payment state functions.
 4. Add your Supabase Project URL and Anon Key to `.env.local`. Never expose a Service Role Key in browser code.
-5. Enable **Phone** under **Authentication → Providers** and configure an SMS provider under **Authentication → SMS provider**. Supabase sends the sign-in OTP through this provider; SMS delivery may incur provider charges.
+5. Enable **Phone** under **Authentication → Providers** and configure an SMS provider under **Authentication → SMS provider**. Supabase sends the sign-in OTP through this provider; SMS delivery may incur provider charges. Enable **Email** under **Authentication → Providers** and configure email delivery for staff OTP sign-in.
 6. To enable Google sign-in, create a **Web application** OAuth client in [Google Auth Platform](https://console.cloud.google.com/auth/clients). Add your app origins (for example `http://localhost:3000` and `https://<your-vercel-domain>`) as authorized JavaScript origins. Add the Supabase callback URL shown on **Authentication → Providers → Google** as an authorized redirect URI in Google.
 7. Paste the Google OAuth Client ID and Client Secret into **Authentication → Providers → Google** in Supabase, then enable and save the provider. Keep the client secret in Supabase; do not put it in `.env.local`, browser code, or source control.
 8. In **Authentication → URL Configuration**, set the Site URL to your production app URL and allow redirect URLs for `http://localhost:3000/auth/callback` and `https://<your-vercel-domain>/auth/callback` (include each deployed domain you use).
 
-Users can continue with Google or use the phone flow: enter a phone number in international format (for example `+919876543210`), request an SMS OTP, then verify the 6-digit code. Phone registration asks for a full name and always creates a Customer account. Google sign-in can create a Supabase account when provider sign-ups are enabled. All new accounts receive the Customer role; staff roles are assigned privately.
+Customers can continue with Google or use the phone flow: enter a phone number in international format (for example `+919876543210`), request an SMS OTP, then verify the 6-digit code. Phone registration asks for a full name and always creates a Customer account. Google sign-in can create a Supabase account when provider sign-ups are enabled. All new accounts receive the Customer role; staff roles are assigned privately.
+
+Admins and Network staff can choose **Admin / Network sign in with email** on the sign-in page and verify a one-time email code. This email flow does not create accounts or grant roles: the email must belong to an existing Supabase account whose profile has already been assigned the `admin` or `network` role. Entering an email address alone never grants access.
 
 ### Roles and staff access
 
@@ -88,6 +90,8 @@ UPDATE public.profiles
 SET role = 'admin'
 WHERE lower(email) = lower('you@example.com');
 ```
+
+Use inboxes you control, and create/invite each staff account in Supabase Authentication before assigning its role. To grant Network access, an existing Admin can assign it in the Admin Console; for initial provisioning, update the matching profile role to `network` in the SQL Editor.
 
 After adding `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in Vercel Project Settings, redeploy. Without Supabase, catalog and protected account workflows are unavailable.
 

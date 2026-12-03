@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   KeyRound,
+  Mail,
   Phone,
   ShieldCheck,
   Sparkles,
@@ -16,8 +17,9 @@ type AuthMode = "login" | "register";
 export default function AuthPage() {
   const router = useRouter();
   const [mode, setMode] = useState<AuthMode>("login");
-  const [step, setStep] = useState<"phone" | "otp">("phone");
+  const [step, setStep] = useState<"phone" | "otp" | "staff-email" | "staff-otp">("phone");
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
   const [otp, setOtp] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -106,6 +108,103 @@ export default function AuthPage() {
       }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to send a verification code.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const sendStaffEmailOtp = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setMessage(null);
+
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setMessage("Enter a valid staff email address.");
+      return;
+    }
+    if (!isSupabaseConfigured()) {
+      setMessage("Staff email sign-in is unavailable until Supabase is configured.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const { error } = await createClient().auth.signInWithOtp({
+        email: normalizedEmail,
+        options: { shouldCreateUser: false },
+      });
+
+      if (error) {
+        setMessage("Unable to send a code. Check the email and try again.");
+      } else {
+        setEmail(normalizedEmail);
+        setStep("staff-otp");
+        setMessage(`A verification code was sent to ${normalizedEmail}.`);
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Unable to send a verification code.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const verifyStaffEmailOtp = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setMessage(null);
+    if (!/^\d{6}$/.test(otp.trim())) {
+      setMessage("Enter the 6-digit verification code.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const supabase = createClient();
+      const { data, error } = await supabase.auth.verifyOtp({
+        email,
+        token: otp.trim(),
+        type: "email",
+      });
+
+      if (error) {
+        setMessage(error.message);
+        return;
+      }
+      if (!data.user) {
+        setMessage("Verification did not return an account. Please request a new code.");
+        return;
+      }
+
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", data.user.id)
+        .maybeSingle();
+
+      if (profileError || !profile) {
+        await supabase.auth.signOut();
+        setMessage(profileError?.message || "Your account profile is missing. Contact an administrator.");
+        return;
+      }
+      if (profile.role !== "admin" && profile.role !== "network") {
+        await supabase.auth.signOut();
+        setMessage("This email is not assigned an Admin or Network role.");
+        return;
+      }
+
+      const { error: activityError } = await supabase.rpc("record_user_activity", {
+        p_event_type: "sign_in_succeeded",
+        p_booking_reference: null,
+        p_amount_inr: null,
+      });
+      if (activityError) {
+        await supabase.auth.signOut();
+        setMessage("Sign-in activity could not be recorded. Please try again.");
+        return;
+      }
+
+      router.replace(profile.role === "admin" ? "/admin" : "/network");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Unable to verify the code.");
     } finally {
       setLoading(false);
     }
@@ -220,9 +319,11 @@ export default function AuthPage() {
               {mode === "login" ? "Welcome Back to SURPRIZO" : "Create Your Account"}
             </h1>
             <p className="mt-2 text-xs text-slate-400">
-              {step === "phone"
-                ? "Continue securely with a one-time code sent to your phone."
-                : `Enter the verification code sent to ${phone}.`}
+              {step === "phone" &&
+                "Continue securely with a one-time code sent to your phone."}
+              {step === "otp" && `Enter the verification code sent to ${phone}.`}
+              {step === "staff-email" && "Admin and Network accounts can sign in with their staff email."}
+              {step === "staff-otp" && `Enter the verification code sent to ${email}.`}
             </p>
           </div>
 
@@ -254,7 +355,7 @@ export default function AuthPage() {
 
           {!isSupabaseConfigured() && (
             <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">
-              Phone OTP is not configured. Add Supabase project credentials and configure an SMS provider to enable sign-in.
+              Add Supabase project credentials to enable sign-in. Phone sign-in also requires an SMS provider.
             </div>
           )}
 
@@ -327,9 +428,61 @@ export default function AuthPage() {
                   {loading ? "Sending code..." : "Send OTP"}
                 </button>
               </form>
+              {mode === "login" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep("staff-email");
+                    setMessage(null);
+                  }}
+                  className="flex w-full items-center justify-center gap-2 py-2 text-xs text-slate-400 hover:text-white"
+                >
+                  <Mail className="h-3.5 w-3.5" />
+                  Admin / Network sign in with email
+                </button>
+              )}
             </>
+          ) : step === "staff-email" ? (
+            <form onSubmit={sendStaffEmailOtp} className="space-y-4">
+              <div>
+                <label htmlFor="staff-email" className="mb-1 block text-xs text-slate-300">
+                  Staff email
+                </label>
+                <div className="relative">
+                  <Mail className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
+                  <input
+                    id="staff-email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    placeholder="name@company.com"
+                    className="w-full rounded-xl border border-white/15 bg-black/40 py-3 pl-10 pr-4 text-sm text-white outline-none focus:border-purple-400"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={loading || !isSupabaseConfigured()}
+                className="w-full rounded-xl bg-gradient-to-r from-purple-600 to-blue-600 py-3 text-sm font-semibold text-white transition hover:from-purple-500 hover:to-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {loading ? "Sending code..." : "Send staff sign-in code"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStep("phone");
+                  setMessage(null);
+                }}
+                className="flex w-full items-center justify-center gap-2 py-2 text-xs text-slate-400 hover:text-white"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back to phone sign-in
+              </button>
+            </form>
           ) : (
-            <form onSubmit={verifyOtp} className="space-y-4">
+            <form onSubmit={step === "staff-otp" ? verifyStaffEmailOtp : verifyOtp} className="space-y-4">
               <div>
                 <label htmlFor="otp" className="mb-1 block text-xs text-slate-300">
                   6-digit verification code
@@ -361,14 +514,14 @@ export default function AuthPage() {
               <button
                 type="button"
                 onClick={() => {
-                  setStep("phone");
+                  setStep(step === "staff-otp" ? "staff-email" : "phone");
                   setOtp("");
                   setMessage(null);
                 }}
                 className="flex w-full items-center justify-center gap-2 py-2 text-xs text-slate-400 hover:text-white"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                Change phone number
+                {step === "staff-otp" ? "Change staff email" : "Change phone number"}
               </button>
             </form>
           )}

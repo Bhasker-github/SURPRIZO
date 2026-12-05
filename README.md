@@ -67,7 +67,7 @@ The first page is the sign-in/sign-up screen. All application pages require a Su
 7. Paste the Google OAuth Client ID and Client Secret into **Authentication → Providers → Google** in Supabase, then enable and save the provider. Keep the client secret in Supabase; do not put it in `.env.local`, browser code, or source control.
 8. In **Authentication → URL Configuration**, set the Site URL to your production app URL and allow redirect URLs for `http://localhost:3000/auth/callback` and `https://<your-vercel-domain>/auth/callback` (include each deployed domain you use).
 
-Users sign in or register with their email address and a one-time email code, or continue with Google. Registration asks for a name and new accounts always receive the Customer role. Admin and Network staff use the same email sign-in; their destination is determined by the role already assigned to their profile. No phone number or role selection is needed.
+Users sign in or register with their email address and a one-time email code, or continue with Google. Registration asks for a name and new accounts always receive the Customer role. For the configured Admin and Network email addresses, submitting the sign-in form starts Google OAuth with that email as a sign-in hint; the user must still authenticate with Google, and access is determined by the role already assigned to their Supabase profile. No phone number or role selection is needed.
 
 Email sign-in does not grant staff access based on the entered address. The email must be verified, and the account must already have the `admin` or `network` role in its Supabase profile. Email OTP supports existing-account sign-in and customer registration; staff sign-in does not create accounts.
 

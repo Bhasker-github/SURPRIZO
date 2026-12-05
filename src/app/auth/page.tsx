@@ -17,6 +17,8 @@ import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 type AuthMode = "login" | "register";
 type AuthStep = "email" | "code";
 
+const STAFF_GOOGLE_EMAILS = new Set(["admin123@gmail.com", "network123@gmail.com"]);
+
 export default function AuthPage() {
   const router = useRouter();
   const [mode, setMode] = useState<AuthMode>("login");
@@ -58,6 +60,10 @@ export default function AuthPage() {
     }
     if (!isSupabaseConfigured()) {
       setMessage({ type: "error", text: "Email sign-in is unavailable until Supabase is configured." });
+      return;
+    }
+    if (mode === "login" && STAFF_GOOGLE_EMAILS.has(normalizedEmail)) {
+      await signInWithGoogle(normalizedEmail);
       return;
     }
 
@@ -168,7 +174,7 @@ export default function AuthPage() {
     }
   };
 
-  const signInWithGoogle = async () => {
+  const signInWithGoogle = async (loginHint?: string) => {
     setMessage(null);
     if (!isSupabaseConfigured()) {
       setMessage({ type: "error", text: "Google sign-in is unavailable until Supabase is configured." });
@@ -179,7 +185,10 @@ export default function AuthPage() {
     try {
       const { error } = await createClient().auth.signInWithOAuth({
         provider: "google",
-        options: { redirectTo: `${window.location.origin}/auth/callback` },
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback`,
+          ...(loginHint ? { queryParams: { login_hint: loginHint } } : {}),
+        },
       });
       if (error) {
         setMessage({ type: "error", text: error.message });
@@ -200,6 +209,8 @@ export default function AuthPage() {
     setCode("");
     setMessage(null);
   };
+
+  const isStaffGoogleLogin = mode === "login" && STAFF_GOOGLE_EMAILS.has(email.trim().toLowerCase());
 
   const backToEmail = () => {
     setStep("email");
@@ -327,7 +338,9 @@ export default function AuthPage() {
                     />
                   </div>
                   <p className="mt-1.5 text-xs text-slate-400">
-                    We&apos;ll email you a one-time code. No password needed.
+                    {isStaffGoogleLogin
+                      ? "Continue securely with Google. Your staff role is checked after sign-in."
+                      : "We&apos;ll email you a one-time code. No password needed."}
                   </p>
                 </div>
                 <button
@@ -335,7 +348,13 @@ export default function AuthPage() {
                   disabled={loading || !isSupabaseConfigured()}
                   className="group flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-950/40 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {loading ? "Sending secure code..." : "Continue with email"}
+                  {loading
+                    ? isStaffGoogleLogin
+                      ? "Connecting to Google..."
+                      : "Sending secure code..."
+                    : isStaffGoogleLogin
+                      ? "Continue with Google"
+                      : "Continue with email"}
                   {!loading && <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />}
                 </button>
               </form>
@@ -348,7 +367,7 @@ export default function AuthPage() {
 
               <button
                 type="button"
-                onClick={signInWithGoogle}
+                onClick={() => signInWithGoogle()}
                 disabled={loading || !isSupabaseConfigured()}
                 className="flex w-full items-center justify-center gap-3 rounded-xl border border-white/15 bg-white px-4 py-3 text-sm font-semibold text-slate-900 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
               >

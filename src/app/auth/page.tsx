@@ -3,10 +3,8 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft,
   ArrowRight,
-  Check,
-  KeyRound,
+  LockKeyhole,
   Mail,
   ShieldCheck,
   Sparkles,
@@ -15,17 +13,13 @@ import HomePage from "@/app/page";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 
 type AuthMode = "login" | "register";
-type AuthStep = "email" | "code";
-
-const STAFF_GOOGLE_EMAILS = new Set(["admin123@gmail.com", "network123@gmail.com"]);
 
 export default function AuthPage() {
   const router = useRouter();
   const [mode, setMode] = useState<AuthMode>("login");
-  const [step, setStep] = useState<AuthStep>("email");
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
-  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
   const [message, setMessage] = useState<{ type: "error" | "info"; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -43,13 +37,56 @@ export default function AuthPage() {
     } else if (error === "unsupported-role") {
       setMessage({ type: "error", text: "This account does not have access to SURPRIZO." });
     } else if (error === "session-check") {
-      setMessage({ type: "error", text: "Your sign-in session could not be verified. Please request a new code." });
+      setMessage({ type: "error", text: "Your sign-in session could not be verified. Please sign in again." });
     } else if (setup === "supabase") {
       setMessage({ type: "error", text: "Sign-in is temporarily unavailable while the account service is configured." });
     }
   }, []);
 
-  const sendEmailCode = async (event: FormEvent<HTMLFormElement>) => {
+  const routeAuthenticatedUser = async (userId: string) => {
+    const supabase = createClient();
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("role")
+      .eq("id", userId)
+      .maybeSingle();
+
+    if (profileError || !profile) {
+      await supabase.auth.signOut();
+      setMessage({
+        type: "error",
+        text: profileError?.message || "Your account profile is unavailable. Please contact support.",
+      });
+      return;
+    }
+
+    const destinations: Record<string, string> = {
+      customer: "/dashboard",
+      admin: "/admin",
+      network: "/network",
+    };
+    const destination = destinations[profile.role];
+    if (!destination) {
+      await supabase.auth.signOut();
+      setMessage({ type: "error", text: "This account role is not enabled. Please contact support." });
+      return;
+    }
+
+    const { error: activityError } = await supabase.rpc("record_user_activity", {
+      p_event_type: "sign_in_succeeded",
+      p_booking_reference: null,
+      p_amount_inr: null,
+    });
+    if (activityError) {
+      await supabase.auth.signOut();
+      setMessage({ type: "error", text: "Sign-in activity could not be recorded. Please try again." });
+      return;
+    }
+
+    router.replace(destination);
+  };
+
+  const authenticateWithPassword = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setMessage(null);
 
@@ -62,119 +99,54 @@ export default function AuthPage() {
       setMessage({ type: "error", text: "Email sign-in is unavailable until Supabase is configured." });
       return;
     }
-    if (mode === "login" && STAFF_GOOGLE_EMAILS.has(normalizedEmail)) {
-      await signInWithGoogle(normalizedEmail);
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const { error } = await createClient().auth.signInWithOtp({
-        email: normalizedEmail,
-        options:
-          mode === "register"
-            ? { shouldCreateUser: true, data: { full_name: fullName.trim() } }
-            : { shouldCreateUser: false },
-      });
-
-      if (error) {
-        setMessage({ type: "error", text: "We could not send a sign-in code. Check the email and try again." });
-        return;
-      }
-
-      setEmail(normalizedEmail);
-      setCode("");
-      setStep("code");
-      setMessage({
-        type: "info",
-        text: `A one-time code has been sent to ${normalizedEmail}.`,
-      });
-    } catch (error) {
-      setMessage({
-        type: "error",
-        text: error instanceof Error ? error.message : "Unable to send a sign-in code.",
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const verifyEmailCode = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setMessage(null);
-    if (!/^\d{8}$/.test(code)) {
-      setMessage({ type: "error", text: "Enter the 8-digit code from your email." });
-      return;
-    }
 
     setLoading(true);
     try {
       const supabase = createClient();
-      const { data, error } = await supabase.auth.verifyOtp({
-        email,
-        token: code,
-        type: "email",
-      });
-
-      if (error) {
-        setMessage({ type: "error", text: error.message });
-        return;
-      }
-      if (!data.user) {
-        setMessage({ type: "error", text: "We could not verify the account. Request a new code and try again." });
-        return;
-      }
-
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select("role")
-        .eq("id", data.user.id)
-        .maybeSingle();
-
-      if (profileError || !profile) {
-        await supabase.auth.signOut();
-        setMessage({
-          type: "error",
-          text: profileError?.message || "Your account profile is unavailable. Please contact support.",
+      if (mode === "login") {
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email: normalizedEmail,
+          password,
         });
-        return;
+        if (error || !data.user) {
+          setMessage({ type: "error", text: "Email or password is incorrect. Please try again." });
+          return;
+        }
+        await routeAuthenticatedUser(data.user.id);
+      } else {
+        const { data, error } = await supabase.auth.signUp({
+          email: normalizedEmail,
+          password,
+          options: { data: { full_name: fullName.trim() } },
+        });
+        if (error) {
+          setMessage({ type: "error", text: error.message });
+          return;
+        }
+        if (!data.user) {
+          setMessage({ type: "error", text: "Account creation did not complete. Please try again." });
+          return;
+        }
+        if (!data.session) {
+          setMessage({
+            type: "info",
+            text: "Account created. Check your email for the confirmation link, then sign in with your password.",
+          });
+          return;
+        }
+        await routeAuthenticatedUser(data.user.id);
       }
-
-      const destinations: Record<string, string> = {
-        customer: "/dashboard",
-        admin: "/admin",
-        network: "/network",
-      };
-      const destination = destinations[profile.role];
-      if (!destination) {
-        await supabase.auth.signOut();
-        setMessage({ type: "error", text: "This account role is not enabled. Please contact support." });
-        return;
-      }
-
-      const { error: activityError } = await supabase.rpc("record_user_activity", {
-        p_event_type: "sign_in_succeeded",
-        p_booking_reference: null,
-        p_amount_inr: null,
-      });
-      if (activityError) {
-        await supabase.auth.signOut();
-        setMessage({ type: "error", text: "Sign-in activity could not be recorded. Please try again." });
-        return;
-      }
-
-      router.replace(destination);
     } catch (error) {
       setMessage({
         type: "error",
-        text: error instanceof Error ? error.message : "Unable to verify your sign-in code.",
+        text: error instanceof Error ? error.message : "Unable to sign in. Please try again.",
       });
     } finally {
       setLoading(false);
     }
   };
 
-  const signInWithGoogle = async (loginHint?: string) => {
+  const signInWithGoogle = async () => {
     setMessage(null);
     if (!isSupabaseConfigured()) {
       setMessage({ type: "error", text: "Google sign-in is unavailable until Supabase is configured." });
@@ -185,10 +157,7 @@ export default function AuthPage() {
     try {
       const { error } = await createClient().auth.signInWithOAuth({
         provider: "google",
-        options: {
-          redirectTo: `${window.location.origin}/auth/callback`,
-          ...(loginHint ? { queryParams: { login_hint: loginHint } } : {}),
-        },
+        options: { redirectTo: `${window.location.origin}/auth/callback` },
       });
       if (error) {
         setMessage({ type: "error", text: error.message });
@@ -205,16 +174,7 @@ export default function AuthPage() {
 
   const changeMode = (nextMode: AuthMode) => {
     setMode(nextMode);
-    setStep("email");
-    setCode("");
-    setMessage(null);
-  };
-
-  const isStaffGoogleLogin = mode === "login" && STAFF_GOOGLE_EMAILS.has(email.trim().toLowerCase());
-
-  const backToEmail = () => {
-    setStep("email");
-    setCode("");
+    setPassword("");
     setMessage(null);
   };
 
@@ -242,49 +202,41 @@ export default function AuthPage() {
               SURPRIZO
             </p>
             <h1 id="auth-title" className="mt-1 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-              {step === "code"
-                ? "Check your inbox"
-                : mode === "login"
-                  ? "Welcome back"
-                  : "Make a moment"}
+              {mode === "login" ? "Welcome back" : "Make a moment"}
             </h1>
             <p className="mx-auto mt-2 max-w-xs text-sm leading-5 text-slate-300">
-              {step === "code"
-                ? <>Enter the secure sign-in code we sent to <span className="text-white">{email}</span>.</>
-                : mode === "login"
-                  ? "Sign in to create unforgettable moments and manage your experiences."
-                  : "Create your account to start making unforgettable moments."}
+              {mode === "login"
+                ? "Sign in to create unforgettable moments and manage your experiences."
+                : "Create your account to start making unforgettable moments."}
             </p>
           </div>
 
-          {step === "email" && (
-            <div className="grid grid-cols-2 rounded-xl border border-white/10 bg-black/30 p-1">
-              <button
-                type="button"
-                onClick={() => changeMode("login")}
-                aria-pressed={mode === "login"}
-                className={`rounded-lg px-4 py-2.5 text-sm font-medium transition ${
-                  mode === "login"
-                    ? "bg-white/10 text-white shadow-sm"
-                    : "text-slate-400 hover:text-white"
-                }`}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => changeMode("register")}
-                aria-pressed={mode === "register"}
-                className={`rounded-lg px-4 py-2.5 text-sm font-medium transition ${
-                  mode === "register"
-                    ? "bg-white/10 text-white shadow-sm"
-                    : "text-slate-400 hover:text-white"
-                }`}
-              >
-                Create Account
-              </button>
-            </div>
-          )}
+          <div className="grid grid-cols-2 rounded-xl border border-white/10 bg-black/30 p-1">
+            <button
+              type="button"
+              onClick={() => changeMode("login")}
+              aria-pressed={mode === "login"}
+              className={`rounded-lg px-4 py-2.5 text-sm font-medium transition ${
+                mode === "login"
+                  ? "bg-white/10 text-white shadow-sm"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => changeMode("register")}
+              aria-pressed={mode === "register"}
+              className={`rounded-lg px-4 py-2.5 text-sm font-medium transition ${
+                mode === "register"
+                  ? "bg-white/10 text-white shadow-sm"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              Create Account
+            </button>
+          </div>
 
           {message && (
             <div
@@ -299,9 +251,8 @@ export default function AuthPage() {
             </div>
           )}
 
-          {step === "email" ? (
-            <>
-              <form onSubmit={sendEmailCode} className="space-y-3">
+          <>
+              <form onSubmit={authenticateWithPassword} className="space-y-3">
                 {mode === "register" && (
                   <div>
                     <label htmlFor="full-name" className="mb-2 block text-sm font-medium text-slate-200">
@@ -337,11 +288,28 @@ export default function AuthPage() {
                       className="w-full rounded-xl border border-white/15 bg-black/35 py-3 pl-11 pr-4 text-sm text-white outline-none transition placeholder:text-slate-500 focus:border-purple-400/70 focus:ring-4 focus:ring-purple-500/10"
                     />
                   </div>
-                  <p className="mt-1.5 text-xs text-slate-400">
-                    {isStaffGoogleLogin
-                      ? "Continue securely with Google. Your staff role is checked after sign-in."
-                      : "We&apos;ll email you a one-time code. No password needed."}
-                  </p>
+                </div>
+                <div>
+                  <label htmlFor="password" className="mb-2 block text-sm font-medium text-slate-200">
+                    Password
+                  </label>
+                  <div className="relative">
+                    <LockKeyhole className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      id="password"
+                      type="password"
+                      autoComplete={mode === "login" ? "current-password" : "new-password"}
+                      minLength={6}
+                      required
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                      placeholder="Enter your password"
+                      className="w-full rounded-xl border border-white/15 bg-black/35 py-3 pl-11 pr-4 text-sm text-white outline-none transition placeholder:text-slate-500 focus:border-purple-400/70 focus:ring-4 focus:ring-purple-500/10"
+                    />
+                  </div>
+                  {mode === "register" && (
+                    <p className="mt-1.5 text-xs text-slate-400">Use at least 6 characters.</p>
+                  )}
                 </div>
                 <button
                   type="submit"
@@ -349,12 +317,12 @@ export default function AuthPage() {
                   className="group flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-950/40 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {loading
-                    ? isStaffGoogleLogin
-                      ? "Connecting to Google..."
-                      : "Sending secure code..."
-                    : isStaffGoogleLogin
-                      ? "Continue with Google"
-                      : "Continue with email"}
+                    ? mode === "login"
+                      ? "Signing in..."
+                      : "Creating account..."
+                    : mode === "login"
+                      ? "Sign in"
+                      : "Create account"}
                   {!loading && <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />}
                 </button>
               </form>
@@ -383,48 +351,7 @@ export default function AuthPage() {
               <p className="text-center text-xs leading-5 text-slate-400">
                 Admin and Network access is determined by your account role after sign-in.
               </p>
-            </>
-          ) : (
-            <form onSubmit={verifyEmailCode} className="space-y-3">
-              <div>
-                <label htmlFor="email-code" className="mb-2 block text-sm font-medium text-slate-200">
-                  8-digit verification code
-                </label>
-                <div className="relative">
-                  <KeyRound className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <input
-                    id="email-code"
-                    type="text"
-                    autoComplete="one-time-code"
-                    inputMode="numeric"
-                    pattern="[0-9]{8}"
-                    maxLength={8}
-                    required
-                    value={code}
-                    onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 8))}
-                    placeholder="00000000"
-                    className="w-full rounded-xl border border-white/15 bg-black/35 py-3 pl-11 pr-4 text-center text-lg tracking-[0.45em] text-white outline-none transition placeholder:text-slate-600 focus:border-purple-400/70 focus:ring-4 focus:ring-purple-500/10"
-                  />
-                </div>
-              </div>
-              <button
-                type="submit"
-                disabled={loading || code.length !== 8}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-950/40 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {loading ? "Verifying..." : "Verify and sign in"}
-                {!loading && <Check className="h-4 w-4" />}
-              </button>
-              <button
-                type="button"
-                onClick={backToEmail}
-                className="flex w-full items-center justify-center gap-2 py-2 text-sm text-slate-400 transition hover:text-white"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                Change email address
-              </button>
-            </form>
-          )}
+          </>
 
           <p className="flex items-center justify-center gap-2 border-t border-white/10 pt-4 text-center text-xs text-slate-400">
             <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />

@@ -22,7 +22,7 @@ surprizo/
     │   ├── venues/page.tsx       # Supabase Venue Marketplace (City & Category filters)
     │   ├── venues/[id]/page.tsx  # Venue Detail & Screen Specs
     │   ├── book/page.tsx         # Persisted Booking Requests & INR Breakdown
-    │   ├── auth/page.tsx         # Supabase Email OTP and Google authentication
+    │   ├── auth/page.tsx         # Supabase email/password and Google authentication
     │   ├── dashboard/page.tsx    # Customer Dashboard (Drafts, Bookings, Receipts)
     │   ├── admin/page.tsx        # Admin Console (KPIs, Approvals, Moderation)
     │   └── api/payments/
@@ -47,7 +47,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`. Sample catalog listings are stored in Supabase and clearly labelled; no venue inventory or review is represented as verified partner data. Email OTP requires Supabase email delivery, and Google sign-in requires Google OAuth credentials. Protected workflows require a verified Supabase session.
+Open `http://localhost:3000`. Sample catalog listings are stored in Supabase and clearly labelled; no venue inventory or review is represented as verified partner data. Email/password sign-in uses Supabase Auth; email confirmation for newly registered accounts depends on the project's Auth settings and email delivery. Google sign-in requires Google OAuth credentials. Protected workflows require a verified Supabase session.
 
 The first page is the sign-in/sign-up screen. All application pages require a Supabase-verified session; there is no demo sign-in bypass.
 
@@ -62,14 +62,14 @@ The first page is the sign-in/sign-up screen. All application pages require a Su
    - `20261203030000_authenticated_booking_workflows.sql`
    These migrations seed the sample catalog into Supabase, set read policies, create the private media bucket and storage policies, and install authenticated booking/payment state functions.
 4. Add your Supabase Project URL and Anon Key to `.env.local`. Never expose a Service Role Key in browser code.
-5. Enable **Email** under **Authentication → Providers** and configure email delivery. Set the **Magic link or OTP** template to include the one-time token (`{{ .Token }}`) so users can enter the eight-digit code on the sign-in page. The OTP length configured in Supabase must match the app.
+5. Enable **Email** under **Authentication → Providers**. Configure email delivery if email confirmation or password recovery is enabled. Email sign-in uses a password; the app does not use email OTP.
 6. To enable Google sign-in, create a **Web application** OAuth client in [Google Auth Platform](https://console.cloud.google.com/auth/clients). Add your app origins (for example `http://localhost:3000` and `https://<your-vercel-domain>`) as authorized JavaScript origins. Add the Supabase callback URL shown on **Authentication → Providers → Google** as an authorized redirect URI in Google.
 7. Paste the Google OAuth Client ID and Client Secret into **Authentication → Providers → Google** in Supabase, then enable and save the provider. Keep the client secret in Supabase; do not put it in `.env.local`, browser code, or source control.
 8. In **Authentication → URL Configuration**, set the Site URL to your production app URL and allow redirect URLs for `http://localhost:3000/auth/callback` and `https://<your-vercel-domain>/auth/callback` (include each deployed domain you use).
 
-Users sign in or register with their email address and a one-time email code, or continue with Google. Registration asks for a name and new accounts always receive the Customer role. For the configured Admin and Network email addresses, submitting the sign-in form starts Google OAuth with that email as a sign-in hint; the user must still authenticate with Google, and access is determined by the role already assigned to their Supabase profile. No phone number or role selection is needed.
+Users sign in or register with their email address and password, or continue with Google. Registration asks for a name and new accounts always receive the Customer role. Supabase may require new accounts to confirm their email before the first password sign-in. Admin and Network access is determined by the role already assigned to the authenticated user's Supabase profile. No phone number or role selection is needed.
 
-Email sign-in does not grant staff access based on the entered address. The email must be verified, and the account must already have the `admin` or `network` role in its Supabase profile. Email OTP supports existing-account sign-in and customer registration; staff sign-in does not create accounts.
+Typing a staff email does not grant staff access: the user must authenticate with their password (or Google), and the account must already have the matching `admin` or `network` role in its Supabase profile. Existing OTP-only or Google-only staff accounts need a password set in Supabase before password sign-in will work. Do not share staff passwords or store them in source control.
 
 ### Roles and staff access
 

@@ -14,7 +14,7 @@ import {
   Film,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { BookingRecord, SurpriseProject } from "@/lib/types";
+import { BookingRecord, BookingStatus, SurpriseProject } from "@/lib/types";
 
 interface DashboardClientProps {
   accountId: string | null;
@@ -38,6 +38,32 @@ interface RazorpayCheckoutOptions {
 interface RazorpayCheckoutInstance {
   open(): void;
   on(event: "payment.failed", handler: (response: { error?: { description?: string } }) => void): void;
+}
+
+const BOOKING_STATUSES: BookingStatus[] = [
+  "Draft",
+  "Pending Review",
+  "Awaiting Venue Confirmation",
+  "Payment Pending",
+  "Confirmed",
+  "Scheduled",
+  "Completed",
+  "Rejected",
+  "Cancelled",
+];
+
+function isVerifiedPaymentResult(
+  value: unknown
+): value is { bookingStatus: BookingStatus; paymentStatus: "captured" } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "bookingStatus" in value &&
+    typeof value.bookingStatus === "string" &&
+    BOOKING_STATUSES.some((status) => status === value.bookingStatus) &&
+    "paymentStatus" in value &&
+    value.paymentStatus === "captured"
+  );
 }
 
 declare global {
@@ -192,15 +218,30 @@ export default function DashboardClient({ accountId }: DashboardClientProps) {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(response),
             });
-            const verificationData = await verificationResponse.json();
+            const verificationData: unknown = await verificationResponse.json();
             if (!verificationResponse.ok) {
-              setErrorMessage(verificationData.error || "Payment could not be verified.");
+              const errorMessage =
+                typeof verificationData === "object" &&
+                verificationData !== null &&
+                "error" in verificationData &&
+                typeof verificationData.error === "string"
+                  ? verificationData.error
+                  : "Payment could not be verified.";
+              setErrorMessage(errorMessage);
+              return;
+            }
+            if (!isVerifiedPaymentResult(verificationData)) {
+              setErrorMessage("Payment was verified, but the booking status response was invalid.");
               return;
             }
             setBookings((current) =>
               current.map((item) =>
                 item.id === booking.id
-                  ? { ...item, status: "Confirmed", paymentStatus: "captured" }
+                  ? {
+                      ...item,
+                      status: verificationData.bookingStatus,
+                      paymentStatus: verificationData.paymentStatus,
+                    }
                   : item
               )
             );

@@ -60,6 +60,7 @@ The first page is the sign-in/sign-up screen. All application pages require a Su
    - `20261203010000_phone_otp_profile.sql`
    - `20261203020000_catalog_seed_and_public_read.sql`
    - `20261203030000_authenticated_booking_workflows.sql`
+   - `20261203040000_payment_order_rate_limiting.sql`
    These migrations seed the sample catalog into Supabase, set read policies, create the private media bucket and storage policies, and install authenticated booking/payment state functions.
 4. Add your Supabase Project URL and Anon Key to `.env.local`. Never expose a Service Role Key in browser code.
 5. Enable **Email** under **Authentication → Providers**. Configure email delivery if email confirmation or password recovery is enabled. Email sign-in uses a password; the app does not use email OTP.
@@ -67,21 +68,22 @@ The first page is the sign-in/sign-up screen. All application pages require a Su
 7. Paste the Google OAuth Client ID and Client Secret into **Authentication → Providers → Google** in Supabase, then enable and save the provider. Keep the client secret in Supabase; do not put it in `.env.local`, browser code, or source control.
 8. In **Authentication → URL Configuration**, set the Site URL to your production app URL and allow redirect URLs for `http://localhost:3000/auth/callback` and `https://<your-vercel-domain>/auth/callback` (include each deployed domain you use).
 
-Users sign in or register with their email address and password, or continue with Google. Registration asks for a name and new accounts always receive the Customer role. Supabase may require new accounts to confirm their email before the first password sign-in. Admin and Network access is determined by the role already assigned to the authenticated user's Supabase profile. No phone number or role selection is needed.
+Users sign in or register with their email address and password, or continue with Google. Registration asks for a name and new accounts always receive the Customer role. Supabase may require new accounts to confirm their email before the first password sign-in. Admin, Network, and Venue Partner access is determined by the role already assigned to the authenticated user's Supabase profile. No phone number or role selection is needed.
 
-Typing a staff email does not grant staff access: the user must authenticate with their password (or Google), and the account must already have the matching `admin` or `network` role in its Supabase profile. Existing OTP-only or Google-only staff accounts need a password set in Supabase before password sign-in will work. Do not share staff passwords or store them in source control.
+Typing a staff email does not grant staff access: the user must authenticate with their password (or Google), and the account must already have the matching `admin`, `network`, or `venue_partner` role in its Supabase profile. Existing OTP-only or Google-only staff accounts need a password set in Supabase before password sign-in will work. Do not share staff passwords or store them in source control.
 
 ### Roles and staff access
 
 - Public registration always creates a **Customer** account. People cannot choose or elevate their own role.
-- **Admin** can review registered account emails, bookings, payment status, and assign Customer, Network, or Admin roles. Admins cannot change their own role, and the last Admin cannot be demoted.
-- **Network** can view account email/name and recent successful sign-ins, checkout starts, and user-initiated payment cancellations. The monitor does not expose passwords, card information, payment signatures, or API secrets. A cancellation entry records the user's action; it does not mean a refund was processed.
+- **Admin** can review registered account emails, bookings, payment status, and assign Customer, Network, Venue Partner, or Admin roles. Admins cannot change their own role, and the last Admin cannot be demoted.
+- **Network** and **Venue Partner** can view account email/name and recent successful sign-ins, checkout starts, and user-initiated payment cancellations. The monitor does not expose passwords, card information, payment signatures, or API secrets. A cancellation entry records the user's action; it does not mean a refund was processed.
 - The activity log starts after the migration is installed; it does not include events from before setup.
 - Surprise projects, private media metadata/files, booking requests, and payment records are persisted in Supabase; the app does not use browser storage as a source of truth.
 - The venue/category/template catalog is read from Supabase. Seed venues are sample listings and cannot be approved for payment. Add and verify real venue records before taking production bookings.
 - Booking requests are priced and created by a database function using the selected screen price. They remain unconfirmed until staff verifies venue availability.
 - An administrator can move a real-venue request to **Payment Pending** only after confirming venue availability. The customer can then pay through Razorpay from the dashboard. Never mark a sample listing as payment-approved.
 - Payments are unavailable until Razorpay credentials are configured. The app does not create simulated payment orders or show a successful-payment result when credentials are missing. Configure Razorpay webhooks and refund operations before processing production payments.
+- Payment order creation is limited to five attempts per authenticated account per hour. The limit is enforced in Supabase; the order amount is recalculated from the current screen price and booking duration before checkout.
 
 To establish the first Admin, create and verify your own account, then run this once in the Supabase SQL Editor, replacing the email:
 
@@ -91,7 +93,7 @@ SET role = 'admin'
 WHERE lower(email) = lower('you@example.com');
 ```
 
-Use inboxes you control, and create/invite each staff account in Supabase Authentication before assigning its role. To grant Network access, an existing Admin can assign it in the Admin Console; for initial provisioning, update the matching profile role to `network` in the SQL Editor.
+Use inboxes you control, and create/invite each staff account in Supabase Authentication before assigning its role. An existing Admin can assign Network or Venue Partner access in the Admin Console; for initial provisioning, update the matching profile role in the SQL Editor.
 
 After adding `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in Vercel Project Settings, redeploy. Without Supabase, catalog and protected account workflows are unavailable.
 

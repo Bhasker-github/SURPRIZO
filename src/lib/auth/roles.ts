@@ -78,7 +78,7 @@ export async function requireAccountRole(
 
   if (!allowedRoles.includes(profile.role)) {
     if (profile.role === "admin") redirect("/admin");
-    if (profile.role === "network") redirect("/network");
+    if (profile.role === "network" || profile.role === "venue_partner") redirect("/network");
     if (profile.role === "customer") redirect("/dashboard");
     redirect("/auth?error=unsupported-role");
   }

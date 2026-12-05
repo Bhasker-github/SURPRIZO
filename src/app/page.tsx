@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { motion } from "framer-motion";
 import {
   Sparkles,
@@ -163,9 +164,12 @@ export default function HomePage() {
           >
             <div className="relative rounded-3xl p-2 glass-card-gold shadow-2xl shadow-purple-900/30">
               <div className="relative aspect-video rounded-2xl overflow-hidden bg-black">
-                <img
+                <Image
                   src="https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c?auto=format&fit=crop&w=1200&q=80"
                   alt="Cinema theatre screen displaying a birthday surprise"
+                  fill
+                  priority
+                  sizes="(max-width: 1024px) 100vw, 50vw"
                   className="w-full h-full object-cover opacity-55"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent" />
@@ -278,9 +282,11 @@ export default function HomePage() {
               className="glass-card rounded-2xl overflow-hidden flex flex-col group hover:border-amber-400/40 transition"
             >
               <div className="relative h-40 overflow-hidden">
-                <img
+                <Image
                   src={cat.imageUrl}
                   alt={cat.name}
+                  fill
+                  sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 20vw"
                   className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#0b0f1c] via-transparent to-transparent" />
@@ -473,9 +479,11 @@ function VenueShowcaseCard({ venue }: { venue: Venue }) {
   return (
     <div className="glass-card rounded-2xl overflow-hidden group hover:border-purple-500/40 transition">
       <div className="relative h-48 overflow-hidden">
-        <img
+        <Image
           src={venue.imageUrl}
           alt={venue.name}
+          fill
+          sizes="(max-width: 768px) 100vw, 50vw"
           className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-[#0b0f1c] via-transparent to-transparent" />

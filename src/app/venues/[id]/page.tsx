@@ -1,5 +1,6 @@
 import React from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { notFound } from "next/navigation";
 import { MapPin, Monitor, Clock, CheckCircle2, ArrowLeft, CalendarCheck } from "lucide-react";
 import { fetchVenueById } from "@/lib/catalog";
@@ -30,7 +31,13 @@ export default async function VenueDetailPage({
 
       <div className="glass-card rounded-3xl overflow-hidden">
         <div className="relative h-64 sm:h-80">
-          <img src={venue.imageUrl} alt={venue.name} className="w-full h-full object-cover" />
+          <Image
+            src={venue.imageUrl}
+            alt={venue.name}
+            fill
+            sizes="(max-width: 640px) 100vw, 1200px"
+            className="object-cover"
+          />
           <div className="absolute inset-0 bg-gradient-to-t from-[#06070a] via-black/30 to-transparent" />
           <div className="absolute bottom-6 left-6 right-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>

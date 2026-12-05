@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { Search, MapPin, Monitor, Sparkles, SlidersHorizontal } from "lucide-react";
 import { fetchVenues } from "@/lib/catalog";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
@@ -158,9 +159,11 @@ export default function VenuesPage() {
               >
                 <div>
                   <div className="relative h-48 overflow-hidden">
-                    <img
+                    <Image
                       src={venue.imageUrl}
                       alt={venue.name}
+                      fill
+                      sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
                       className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
                     />
                     <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-black/65 border border-white/15 text-slate-200 uppercase">

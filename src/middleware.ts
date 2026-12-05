@@ -1,16 +1,41 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextRequest, NextResponse } from "next/server";
 
+type AccountRole = "customer" | "admin" | "network" | "venue_partner";
+
+function isAccountRole(role: unknown): role is AccountRole {
+  return ["customer", "admin", "network", "venue_partner"].some((allowedRole) => allowedRole === role);
+}
+
 function isSupabaseConfigured() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   return Boolean(url && key && !url.includes("your-project-id"));
 }
 
+function roleLandingPage(role: AccountRole) {
+  if (role === "admin") return "/admin";
+  if (role === "network" || role === "venue_partner") return "/network";
+  return "/dashboard";
+}
+
+function redirectWithCookies(
+  request: NextRequest,
+  response: NextResponse,
+  path: string
+) {
+  const redirectResponse = NextResponse.redirect(new URL(path, request.url));
+  response.cookies.getAll().forEach((cookie) => redirectResponse.cookies.set(cookie));
+  return redirectResponse;
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const isAuthPage = pathname === "/auth";
   const isAuthCallback = pathname.startsWith("/auth/callback");
+  const isAdminPage = pathname === "/admin" || pathname.startsWith("/admin/");
+  const isNetworkPage = pathname === "/network" || pathname.startsWith("/network/");
+  const isDashboardPage = pathname === "/dashboard" || pathname.startsWith("/dashboard/");
 
   if (isAuthCallback) {
     return NextResponse.next();
@@ -58,17 +83,45 @@ export async function middleware(request: NextRequest) {
     if (isAuthPage) {
       return response;
     }
-    const authUrl = new URL("/auth?error=session-check", request.url);
-    return NextResponse.redirect(authUrl);
+    return redirectWithCookies(request, response, "/auth?error=session-check");
   }
 
+  if (!user) {
+    return isAuthPage
+      ? response
+      : redirectWithCookies(request, response, "/auth");
+  }
+
+  if (isDashboardPage || (!isAuthPage && !isAdminPage && !isNetworkPage)) {
+    return response;
+  }
+
+  const { data: profile, error: profileError } = await supabase
+    .from("profiles")
+    .select("role")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (profileError || !profile || !isAccountRole(profile.role)) {
+    return isAuthPage
+      ? response
+      : redirectWithCookies(request, response, "/auth?error=account-profile");
+  }
+
+  const role = profile.role;
   if (isAuthPage) {
-    return user
-      ? NextResponse.redirect(new URL("/dashboard", request.url))
-      : response;
+    return redirectWithCookies(request, response, roleLandingPage(role));
   }
 
-  return user ? response : NextResponse.redirect(new URL("/auth", request.url));
+  if (isAdminPage && role !== "admin") {
+    return redirectWithCookies(request, response, roleLandingPage(role));
+  }
+
+  if (isNetworkPage && !["network", "venue_partner", "admin"].includes(role)) {
+    return redirectWithCookies(request, response, roleLandingPage(role));
+  }
+
+  return response;
 }
 
 export const config = {

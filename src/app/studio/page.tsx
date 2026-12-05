@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from "react";
+import React, { useState, useEffect, useRef, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
+import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Sparkles,
@@ -45,6 +46,7 @@ function StudioContent() {
   const [categories, setCategories] = useState<Awaited<ReturnType<typeof fetchCategories>>>([]);
   const [templates, setTemplates] = useState<Awaited<ReturnType<typeof fetchTemplates>>>([]);
   const [media, setMedia] = useState<UploadedMediaItem[]>([]);
+  const objectUrls = useRef(new Set<string>());
 
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -56,6 +58,13 @@ function StudioContent() {
   const [activeSlide, setActiveSlide] = useState(0);
 
   const selectedTemplate = templates.find((t) => t.slug === templateSlug) || templates[0];
+
+  useEffect(() => {
+    return () => {
+      objectUrls.current.forEach((url) => URL.revokeObjectURL(url));
+      objectUrls.current.clear();
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -110,14 +119,18 @@ function StudioContent() {
       }
     }
 
-    const newItems: UploadedMediaItem[] = files.map((file) => ({
-      id: `media-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      name: file.name,
-      type: file.type.startsWith("video/") ? "video" : "image",
-      url: URL.createObjectURL(file),
-      sizeBytes: file.size,
-      file,
-    }));
+    const newItems: UploadedMediaItem[] = files.map((file) => {
+      const url = URL.createObjectURL(file);
+      objectUrls.current.add(url);
+      return {
+        id: `media-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name: file.name,
+        type: file.type.startsWith("video/") ? "video" : "image",
+        url,
+        sizeBytes: file.size,
+        file,
+      };
+    });
 
     setMedia((prev) => [...prev, ...newItems]);
     e.target.value = "";
@@ -132,6 +145,11 @@ function StudioContent() {
   };
 
   const removeMedia = (id: string) => {
+    const removedItem = media.find((item) => item.id === id);
+    if (removedItem?.url.startsWith("blob:")) {
+      URL.revokeObjectURL(removedItem.url);
+      objectUrls.current.delete(removedItem.url);
+    }
     setMedia((prev) => prev.filter((m) => m.id !== id));
     setActiveSlide(0);
   };
@@ -153,6 +171,7 @@ function StudioContent() {
     const client = createClient();
     let projectId: string | null = null;
     const uploadedPaths: string[] = [];
+    const mediaIdByStoragePath = new Map<string, string>();
 
     try {
       const { data: authData, error: authError } = await client.auth.getUser();
@@ -193,6 +212,7 @@ function StudioContent() {
           .upload(storagePath, item.file, { contentType: item.file.type, upsert: false });
         if (uploadError) throw new Error(`Unable to upload ${item.name}: ${uploadError.message}`);
         uploadedPaths.push(storagePath);
+        mediaIdByStoragePath.set(storagePath, item.id);
         mediaRows.push({
           project_id: savedProjectId,
           user_id: authData.user.id,
@@ -208,6 +228,34 @@ function StudioContent() {
       if (mediaRows.length) {
         const { error: mediaError } = await client.from("surprise_media").insert(mediaRows);
         if (mediaError) throw new Error(`Project was saved but media details could not be recorded: ${mediaError.message}`);
+
+        const { data: signedUrls, error: signedUrlError } = await client.storage
+          .from("surprise-media")
+          .createSignedUrls(uploadedPaths, 3600);
+        if (signedUrlError) throw new Error(`Media was saved but preview links could not be created: ${signedUrlError.message}`);
+        const signedUrlByPath = new Map(
+          (signedUrls || []).map((item) => [item.path, item.signedUrl])
+        );
+        const signedUrlByMediaId = new Map<string, string>();
+        for (const path of uploadedPaths) {
+          const mediaId = mediaIdByStoragePath.get(path);
+          const signedUrl = signedUrlByPath.get(path);
+          if (!mediaId || !signedUrl) {
+            throw new Error("Media was saved but one or more preview links could not be created.");
+          }
+          signedUrlByMediaId.set(mediaId, signedUrl);
+        }
+        setMedia((current) =>
+          current.map((item) => {
+            const signedUrl = signedUrlByMediaId.get(item.id);
+            if (!signedUrl) return item;
+            if (item.url.startsWith("blob:")) {
+              URL.revokeObjectURL(item.url);
+              objectUrls.current.delete(item.url);
+            }
+            return { ...item, url: signedUrl };
+          })
+        );
       }
 
       const project: SurpriseProject = {
@@ -314,7 +362,7 @@ function StudioContent() {
                       : "border-white/10 bg-white/5 hover:border-white/25"
                   }`}
                 >
-                  <img src={cat.imageUrl} alt={cat.name} className="w-full h-24 object-cover" />
+                  <Image src={cat.imageUrl} alt={cat.name} width={400} height={96} sizes="(max-width: 640px) 50vw, 20vw" className="w-full h-24 object-cover" />
                   <div className="p-3">
                     <p className="text-xs font-semibold text-white">{cat.name}</p>
                   </div>
@@ -460,7 +508,7 @@ function StudioContent() {
                   {item.type === "video" ? (
                     <video src={item.url} className="w-full h-full object-cover" controls />
                   ) : (
-                    <img src={item.url} alt={item.name} className="w-full h-full object-cover" />
+                    <Image src={item.url} alt={item.name} fill unoptimized sizes="(max-width: 640px) 100vw, 33vw" className="object-cover" />
                   )}
                 </div>
                 <div className="flex items-center justify-between text-xs">
@@ -619,10 +667,13 @@ function StudioContent() {
                         loop
                       />
                     ) : (
-                      <img
+                      <Image
                         src={currentMedia.url}
                         alt={currentMedia.name}
-                        className="w-full h-full object-cover opacity-70"
+                        fill
+                        unoptimized
+                        sizes="100vw"
+                        className="object-cover opacity-70"
                       />
                     )}
                   </motion.div>

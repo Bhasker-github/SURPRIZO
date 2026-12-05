@@ -1,8 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import Razorpay from "razorpay";
+import { z } from "zod";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
+
+const verifyPaymentSchema = z.object({
+  razorpay_order_id: z.string().min(1).max(128),
+  razorpay_payment_id: z.string().min(1).max(128),
+  razorpay_signature: z.string().regex(/^[a-f\d]{64}$/i),
+}).strict();
 
 export async function POST(request: NextRequest) {
   try {
@@ -16,17 +23,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Payment verification is not configured." }, { status: 503 });
     }
 
-    const body: unknown = await request.json();
-    if (
-      !body || typeof body !== "object" ||
-      !("razorpay_order_id" in body) || typeof body.razorpay_order_id !== "string" ||
-      !("razorpay_payment_id" in body) || typeof body.razorpay_payment_id !== "string" ||
-      !("razorpay_signature" in body) || typeof body.razorpay_signature !== "string"
-    ) {
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
+    }
+    const parsedBody = verifyPaymentSchema.safeParse(body);
+    if (!parsedBody.success) {
       return NextResponse.json({ error: "Incomplete payment verification details." }, { status: 400 });
     }
 
-    const { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature } = body;
+    const { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature } = parsedBody.data;
     const expectedSignature = crypto
       .createHmac("sha256", keySecret)
       .update(`${orderId}|${paymentId}`)
@@ -82,7 +90,22 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Verified payment could not be recorded." }, { status: 500 });
     }
 
-    return NextResponse.json({ verified: true, status: verifiedPayment.status });
+    const { data: booking, error: bookingStatusError } = await supabase
+      .from("bookings")
+      .select("status")
+      .eq("id", verifiedPayment.booking_id)
+      .eq("user_id", user.id)
+      .single();
+    if (bookingStatusError) {
+      console.error("Unable to load verified booking status:", bookingStatusError);
+      return NextResponse.json({ error: "Payment was verified, but the booking status could not be loaded." }, { status: 500 });
+    }
+
+    return NextResponse.json({
+      verified: true,
+      paymentStatus: verifiedPayment.status,
+      bookingStatus: booking.status,
+    });
   } catch (error) {
     console.error("Razorpay verify error:", error);
     return NextResponse.json({ error: "Payment verification failed." }, { status: 500 });

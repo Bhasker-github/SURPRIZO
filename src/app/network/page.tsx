@@ -20,7 +20,7 @@ const EVENT_LABELS: Record<string, string> = {
 };
 
 export default async function NetworkMonitorPage() {
-  const { supabase } = await requireAccountRole(["network", "admin"]);
+  const { supabase } = await requireAccountRole(["network", "venue_partner", "admin"]);
   const { data, error } = await supabase.rpc("get_network_activity");
 
   if (error) {

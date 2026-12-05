@@ -22,6 +22,7 @@ const NAV_LINKS = [
   { href: "/studio", label: "Surprise Studio" },
   { href: "/venues", label: "Venues" },
   { href: "/book", label: "Book Screen" },
+  { href: "/network", label: "Network Monitor" },
 ];
 
 export function Navbar() {
@@ -112,14 +113,15 @@ export function Navbar() {
 
   const roleLinks = [
     ...(role === "customer" ? [{ href: "/dashboard", label: "My Dashboard" }] : []),
-    ...(role === "admin"
-      ? [
-          { href: "/admin", label: "Admin" },
-          { href: "/network", label: "Network Monitor" },
-        ]
-      : []),
-    ...(role === "network" ? [{ href: "/network", label: "Network Monitor" }] : []),
+    ...(role === "admin" ? [{ href: "/admin", label: "Admin" }] : []),
   ];
+  const visibleNavLinks = NAV_LINKS.filter(
+    (link) =>
+      link.href !== "/network" ||
+      role === "admin" ||
+      role === "network" ||
+      role === "venue_partner"
+  );
 
   if (pathname === "/auth") return null;
 
@@ -144,7 +146,7 @@ export function Navbar() {
 
         {/* Desktop Nav */}
         <nav className="hidden md:flex items-center gap-1">
-          {[...NAV_LINKS, ...roleLinks].map((link) => {
+          {[...visibleNavLinks, ...roleLinks].map((link) => {
             const active = pathname === link.href;
             return (
               <Link
@@ -200,7 +202,7 @@ export function Navbar() {
       {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="md:hidden border-t border-white/10 bg-[#0b0f1c]/95 backdrop-blur-xl px-4 py-4 space-y-2">
-          {[...NAV_LINKS, ...roleLinks].map((link) => (
+          {[...visibleNavLinks, ...roleLinks].map((link) => (
             <Link
               key={link.href}
               href={link.href}
@@ -243,7 +245,7 @@ export function Navbar() {
           <div className="pt-2 flex items-center gap-2 text-xs text-slate-400">
             {role === "admin" ? (
               <Shield className="w-4 h-4 text-amber-400" />
-            ) : role === "network" ? (
+            ) : role === "network" || role === "venue_partner" ? (
               <Network className="w-4 h-4 text-purple-300" />
             ) : (
               <ShieldCheck className="w-4 h-4 text-amber-400" />

@@ -64,6 +64,7 @@ export default function AuthPage() {
       customer: "/dashboard",
       admin: "/admin",
       network: "/network",
+      venue_partner: "/network",
     };
     const destination = destinations[profile.role];
     if (!destination) {
@@ -349,7 +350,7 @@ export default function AuthPage() {
               </button>
 
               <p className="text-center text-xs leading-5 text-slate-400">
-                Admin and Network access is determined by your account role after sign-in.
+                Admin, Network, and Venue Partner access is determined by your account role after sign-in.
               </p>
           </>
 

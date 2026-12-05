@@ -64,7 +64,7 @@ interface AdminConsoleProps {
   currentAdminId: string;
 }
 
-const ROLES = ["customer", "network", "admin"] as const;
+const ROLES = ["customer", "network", "venue_partner", "admin"] as const;
 
 export default function AdminConsole({
   accounts,
@@ -148,7 +148,7 @@ export default function AdminConsole({
           <h2 className="text-lg font-semibold">Account access</h2>
         </div>
         <p className="text-xs text-slate-400">
-          Customers see only their own account. Grant Network access for sign-in and payment activity monitoring.
+          Customers see only their own account. Network and venue-partner roles can monitor account and payment activity.
         </p>
         {accounts.length === 0 ? (
           <p className="text-sm text-slate-400">No registered accounts yet.</p>

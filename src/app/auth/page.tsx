@@ -96,8 +96,8 @@ export default function AuthPage() {
   const verifyEmailCode = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setMessage(null);
-    if (!/^\d{6}$/.test(code)) {
-      setMessage({ type: "error", text: "Enter the 6-digit code from your email." });
+    if (!/^\d{8}$/.test(code)) {
+      setMessage({ type: "error", text: "Enter the 8-digit code from your email." });
       return;
     }
 
@@ -369,7 +369,7 @@ export default function AuthPage() {
             <form onSubmit={verifyEmailCode} className="space-y-3">
               <div>
                 <label htmlFor="email-code" className="mb-2 block text-sm font-medium text-slate-200">
-                  6-digit verification code
+                  8-digit verification code
                 </label>
                 <div className="relative">
                   <KeyRound className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -378,19 +378,19 @@ export default function AuthPage() {
                     type="text"
                     autoComplete="one-time-code"
                     inputMode="numeric"
-                    pattern="[0-9]{6}"
-                    maxLength={6}
+                    pattern="[0-9]{8}"
+                    maxLength={8}
                     required
                     value={code}
-                    onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
-                    placeholder="000000"
+                    onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 8))}
+                    placeholder="00000000"
                     className="w-full rounded-xl border border-white/15 bg-black/35 py-3 pl-11 pr-4 text-center text-lg tracking-[0.45em] text-white outline-none transition placeholder:text-slate-600 focus:border-purple-400/70 focus:ring-4 focus:ring-purple-500/10"
                   />
                 </div>
               </div>
               <button
                 type="submit"
-                disabled={loading || code.length !== 6}
+                disabled={loading || code.length !== 8}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-950/40 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {loading ? "Verifying..." : "Verify and sign in"}

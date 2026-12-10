@@ -15,9 +15,12 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { BookingRecord, BookingStatus, SurpriseProject } from "@/lib/types";
+import TheatreApplicationForm, { VenueApplicationSummary } from "./TheatreApplicationForm";
 
 interface DashboardClientProps {
-  accountId: string | null;
+  accountId: string;
+  role: string;
+  application: VenueApplicationSummary | null;
 }
 
 interface RazorpayCheckoutOptions {
@@ -72,101 +75,115 @@ declare global {
   }
 }
 
-export default function DashboardClient({ accountId }: DashboardClientProps) {
+export default function DashboardClient({ accountId, role, application }: DashboardClientProps) {
   const router = useRouter();
   const [projects, setProjects] = useState<SurpriseProject[]>([]);
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [payingBookingId, setPayingBookingId] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
+    let loadingAccountData = false;
     const loadAccountData = async () => {
-      if (!accountId) {
-        router.replace("/auth");
-        return;
+      if (loadingAccountData) return;
+      loadingAccountData = true;
+      try {
+        const client = createClient();
+        const [projectsResult, bookingsResult] = await Promise.all([
+          client
+            .from("surprise_projects")
+            .select("id, category_slug, template_slug, title, receiver_name, sender_name, personal_message, custom_text, music_track, status, share_code, created_at, surprise_media(id, file_name, media_type, file_size_bytes)")
+            .eq("user_id", accountId)
+            .order("created_at", { ascending: false }),
+          client
+            .from("bookings")
+            .select("id, booking_reference, project_id, venue_id, screen_id, slot_date, slot_time, campaign_duration_seconds, base_amount_inr, gst_amount_inr, total_amount_inr, status, created_at, venues(name, city, is_demo), screens(name), surprise_projects(title), payments(status)")
+            .eq("user_id", accountId)
+            .order("created_at", { ascending: false }),
+        ]);
+
+        if (projectsResult.error) throw new Error(`Unable to load projects: ${projectsResult.error.message}`);
+        if (bookingsResult.error) throw new Error(`Unable to load bookings: ${bookingsResult.error.message}`);
+        if (!active) return;
+
+        setProjects((projectsResult.data || []).map((project) => ({
+          id: project.id,
+          categorySlug: project.category_slug,
+          templateSlug: project.template_slug,
+          title: project.title,
+          receiverName: project.receiver_name,
+          senderName: project.sender_name,
+          personalMessage: project.personal_message,
+          customText: project.custom_text || "",
+          musicTrack: project.music_track || "",
+          media: (project.surprise_media || []).map((item) => ({
+            id: item.id,
+            name: item.file_name,
+            type: item.media_type === "video" ? "video" as const : "image" as const,
+            url: "",
+            sizeBytes: item.file_size_bytes,
+          })),
+          status: project.status,
+          shareCode: project.share_code,
+          createdAt: project.created_at,
+        })));
+
+        setBookings((bookingsResult.data || []).map((booking) => {
+          const venue = Array.isArray(booking.venues) ? booking.venues[0] : booking.venues;
+          const screen = Array.isArray(booking.screens) ? booking.screens[0] : booking.screens;
+          const project = Array.isArray(booking.surprise_projects)
+            ? booking.surprise_projects[0]
+            : booking.surprise_projects;
+          const payment = Array.isArray(booking.payments) ? booking.payments[0] : booking.payments;
+          return {
+            id: booking.id,
+            bookingReference: booking.booking_reference,
+            projectId: booking.project_id,
+            projectTitle: project?.title || "Surprise project",
+            venueId: booking.venue_id,
+            venueName: venue?.name || "Venue",
+            screenName: screen?.name || "Screen",
+            city: venue?.city || "",
+            slotDate: booking.slot_date,
+            slotTime: booking.slot_time,
+            campaignDurationSeconds: booking.campaign_duration_seconds,
+            baseAmountInr: booking.base_amount_inr,
+            gstAmountInr: booking.gst_amount_inr,
+            totalAmountInr: booking.total_amount_inr,
+            status: booking.status,
+            paymentStatus: payment?.status || "unpaid",
+            isDemoBooking: venue?.is_demo ?? false,
+            createdAt: booking.created_at,
+          };
+        }));
+        setErrorMessage(null);
+        setLastUpdated(new Date().toISOString());
+      } catch (error) {
+        if (active) {
+          setErrorMessage(error instanceof Error ? error.message : "Unable to load account data.");
+        }
+      } finally {
+        loadingAccountData = false;
+        if (active) setReady(true);
       }
-
-      const client = createClient();
-      const [projectsResult, bookingsResult] = await Promise.all([
-        client
-          .from("surprise_projects")
-          .select("id, category_slug, template_slug, title, receiver_name, sender_name, personal_message, custom_text, music_track, status, share_code, created_at, surprise_media(id, file_name, media_type, file_size_bytes)")
-          .eq("user_id", accountId)
-          .order("created_at", { ascending: false }),
-        client
-          .from("bookings")
-          .select("id, booking_reference, project_id, venue_id, screen_id, slot_date, slot_time, campaign_duration_seconds, base_amount_inr, gst_amount_inr, total_amount_inr, status, created_at, venues(name, city, is_demo), screens(name), surprise_projects(title), payments(status)")
-          .eq("user_id", accountId)
-          .order("created_at", { ascending: false }),
-      ]);
-
-      if (projectsResult.error) throw new Error(`Unable to load projects: ${projectsResult.error.message}`);
-      if (bookingsResult.error) throw new Error(`Unable to load bookings: ${bookingsResult.error.message}`);
-      if (!active) return;
-
-      setProjects((projectsResult.data || []).map((project) => ({
-        id: project.id,
-        categorySlug: project.category_slug,
-        templateSlug: project.template_slug,
-        title: project.title,
-        receiverName: project.receiver_name,
-        senderName: project.sender_name,
-        personalMessage: project.personal_message,
-        customText: project.custom_text || "",
-        musicTrack: project.music_track || "",
-        media: (project.surprise_media || []).map((item) => ({
-          id: item.id,
-          name: item.file_name,
-          type: item.media_type === "video" ? "video" as const : "image" as const,
-          url: "",
-          sizeBytes: item.file_size_bytes,
-        })),
-        status: project.status,
-        shareCode: project.share_code,
-        createdAt: project.created_at,
-      })));
-
-      setBookings((bookingsResult.data || []).map((booking) => {
-        const venue = Array.isArray(booking.venues) ? booking.venues[0] : booking.venues;
-        const screen = Array.isArray(booking.screens) ? booking.screens[0] : booking.screens;
-        const project = Array.isArray(booking.surprise_projects)
-          ? booking.surprise_projects[0]
-          : booking.surprise_projects;
-        const payment = Array.isArray(booking.payments) ? booking.payments[0] : booking.payments;
-        return {
-          id: booking.id,
-          bookingReference: booking.booking_reference,
-          projectId: booking.project_id,
-          projectTitle: project?.title || "Surprise project",
-          venueId: booking.venue_id,
-          venueName: venue?.name || "Venue",
-          screenName: screen?.name || "Screen",
-          city: venue?.city || "",
-          slotDate: booking.slot_date,
-          slotTime: booking.slot_time,
-          campaignDurationSeconds: booking.campaign_duration_seconds,
-          baseAmountInr: booking.base_amount_inr,
-          gstAmountInr: booking.gst_amount_inr,
-          totalAmountInr: booking.total_amount_inr,
-          status: booking.status,
-          paymentStatus: payment?.status || "unpaid",
-          isDemoBooking: venue?.is_demo ?? false,
-          createdAt: booking.created_at,
-        };
-      }));
     };
 
-    void loadAccountData()
-      .catch((error: unknown) => {
-        if (active) setErrorMessage(error instanceof Error ? error.message : "Unable to load account data.");
-      })
-      .finally(() => {
-        if (active) setReady(true);
-      });
+    const refreshVisibleDashboard = () => {
+      if (document.visibilityState !== "visible") return;
+      void loadAccountData();
+      router.refresh();
+    };
+
+    void loadAccountData();
+    const interval = window.setInterval(refreshVisibleDashboard, 60_000);
+    document.addEventListener("visibilitychange", refreshVisibleDashboard);
     return () => {
       active = false;
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshVisibleDashboard);
     };
   }, [accountId, router]);
 
@@ -207,7 +224,7 @@ export default function DashboardClient({ accountId }: DashboardClientProps) {
         key: orderData.keyId,
         amount: orderData.amount,
         currency: orderData.currency,
-        name: "SURPRIZO",
+        name: "SURPRIZOH",
         description: `Booking ${booking.bookingReference}`,
         order_id: orderData.orderId,
         handler: async (response) => {
@@ -290,7 +307,7 @@ export default function DashboardClient({ accountId }: DashboardClientProps) {
 
   const downloadReceipt = (booking: BookingRecord) => {
     const content = [
-      "SURPRIZO - BOOKING REQUEST RECEIPT",
+      "SURPRIZOH - BOOKING REQUEST RECEIPT",
       `Reference: ${booking.bookingReference}`,
       `Surprise: ${booking.projectTitle}`,
       `Venue: ${booking.venueName} (${booking.city})`,
@@ -320,9 +337,13 @@ export default function DashboardClient({ accountId }: DashboardClientProps) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <span className="text-xs font-semibold uppercase tracking-[0.2em] text-purple-400">
-            Customer Portal
+            {role === "venue_partner" ? "Theatre Partner Portal" : "Customer Portal"}
           </span>
           <h1 className="text-3xl font-bold mt-1">My Surprises & Bookings</h1>
+          <p className="mt-2 text-xs text-slate-400">
+            Database data refreshes every minute while this page is open.
+            {lastUpdated ? ` Last checked ${new Date(lastUpdated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.` : ""}
+          </p>
         </div>
         <Link
           href="/studio"
@@ -338,17 +359,19 @@ export default function DashboardClient({ accountId }: DashboardClientProps) {
         </p>
       )}
 
-      <section className="space-y-4">
+      <section id="saved-projects" className="scroll-mt-24 space-y-4">
         <h2 className="text-xl font-semibold flex items-center gap-2">
           <Film className="w-5 h-5 text-amber-400" /> Saved Surprise Projects
         </h2>
         {projects.length === 0 ? (
           <div className="glass-card rounded-2xl p-6 text-sm text-slate-400">
-            No saved drafts yet. Visit the{" "}
-            <Link href="/studio" className="text-amber-400 underline">
-              Surprise Creation Studio
-            </Link>{" "}
-            to create one.
+            <>
+              No saved drafts yet. Visit the{" "}
+              <Link href="/studio" className="text-amber-400 underline">
+                Surprise Creation Studio
+              </Link>{" "}
+              to create one.
+            </>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -373,7 +396,9 @@ export default function DashboardClient({ accountId }: DashboardClientProps) {
         )}
       </section>
 
-      <section className="space-y-4">
+      <TheatreApplicationForm accountId={accountId} application={application} />
+
+      <section id="booking-history" className="scroll-mt-24 space-y-4">
         <h2 className="text-xl font-semibold flex items-center gap-2">
           <CalendarCheck className="w-5 h-5 text-blue-400" /> Booking Requests & History
         </h2>

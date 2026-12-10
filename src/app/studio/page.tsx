@@ -60,9 +60,10 @@ function StudioContent() {
   const selectedTemplate = templates.find((t) => t.slug === templateSlug) || templates[0];
 
   useEffect(() => {
+    const urls = objectUrls.current;
     return () => {
-      objectUrls.current.forEach((url) => URL.revokeObjectURL(url));
-      objectUrls.current.clear();
+      urls.forEach((url) => URL.revokeObjectURL(url));
+      urls.clear();
     };
   }, []);
 
@@ -82,9 +83,11 @@ function StudioContent() {
         if (!loadedCategories.some((category) => category.slug === initialOccasion) && loadedCategories[0]) {
           setCategorySlug(loadedCategories[0].slug);
         }
-        if (!loadedTemplates.some((template) => template.slug === templateSlug) && loadedTemplates[0]) {
-          setTemplateSlug(loadedTemplates[0].slug);
-        }
+        setTemplateSlug((currentTemplateSlug) =>
+          loadedTemplates.some((template) => template.slug === currentTemplateSlug)
+            ? currentTemplateSlug
+            : loadedTemplates[0]?.slug || currentTemplateSlug
+        );
       })
       .catch((error: unknown) => {
         if (active) setErrorMsg(error instanceof Error ? error.message : "Unable to load studio options.");

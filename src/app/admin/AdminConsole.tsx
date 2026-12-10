@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ShieldCheck, Users } from "lucide-react";
+import { Building2, FileText, ShieldCheck, Users } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 export interface AdminAccount {
@@ -55,16 +55,41 @@ export interface AdminVenue {
   isDemo: boolean;
 }
 
+export interface AdminVenueApplication {
+  id: string;
+  userId: string;
+  businessName: string;
+  legalName: string;
+  gstin: string;
+  venueName: string;
+  address: string;
+  ownerName: string;
+  ownerEmail: string;
+  ownerPhone: string;
+  screenDetails: Array<{
+    name?: string;
+    dimensions?: string;
+    capacity?: string | number;
+    formats?: string[];
+    price?: string | number;
+  }>;
+  documentLinks: Array<{ name: string; url: string }>;
+  status: string;
+  reviewNote: string;
+  createdAt: string;
+}
+
 interface AdminConsoleProps {
   accounts: AdminAccount[];
   bookings: AdminBooking[];
   payments: AdminPayment[];
   projects: AdminProject[];
   venues: AdminVenue[];
+  applications: AdminVenueApplication[];
   currentAdminId: string;
 }
 
-const ROLES = ["customer", "network", "venue_partner", "admin"] as const;
+const ROLES = ["customer", "network", "admin"] as const;
 
 export default function AdminConsole({
   accounts,
@@ -72,12 +97,21 @@ export default function AdminConsole({
   payments,
   projects,
   venues,
+  applications,
   currentAdminId,
 }: AdminConsoleProps) {
   const router = useRouter();
   const [pendingUserId, setPendingUserId] = useState<string | null>(null);
   const [pendingBookingId, setPendingBookingId] = useState<string | null>(null);
+  const [pendingApplicationId, setPendingApplicationId] = useState<string | null>(null);
+  const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
+  const accountEmailById = new Map(accounts.map((account) => [account.id, account.email]));
+  const pendingApplications = applications.filter((application) => application.status === "pending_review").length;
+  const activePartnerVenues = venues.filter((venue) => venue.isActive && !venue.isDemo).length;
+  const bookingsNeedingAttention = bookings.filter((booking) =>
+    ["Pending Review", "Awaiting Venue Confirmation"].includes(booking.status),
+  ).length;
 
   const updateRole = async (userId: string, role: string) => {
     setPendingUserId(userId);
@@ -114,8 +148,31 @@ export default function AdminConsole({
     setPendingBookingId(null);
   };
 
+  const reviewApplication = async (applicationId: string, decision: "approved" | "rejected") => {
+    if (decision === "rejected" && !reviewNotes[applicationId]?.trim()) {
+      setMessage("Add a short reason before rejecting an application.");
+      return;
+    }
+    if (!window.confirm(`${decision === "approved" ? "Approve" : "Reject"} this theatre application?`)) return;
+
+    setPendingApplicationId(applicationId);
+    setMessage(null);
+    const { error } = await createClient().rpc("review_venue_partner_application", {
+      p_application_id: applicationId,
+      p_decision: decision,
+      p_review_note: reviewNotes[applicationId]?.trim() || null,
+    });
+    if (error) {
+      setMessage(`Application review failed: ${error.message}`);
+    } else {
+      setMessage(`Theatre application ${decision}.`);
+      router.refresh();
+    }
+    setPendingApplicationId(null);
+  };
+
   const accountEmail = (userId: string) =>
-    accounts.find((account) => account.id === userId)?.email || "Account unavailable";
+    accountEmailById.get(userId) || "Account unavailable";
 
   return (
     <div className="space-y-8">
@@ -128,27 +185,152 @@ export default function AdminConsole({
         </p>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      {[
-        { label: "Accounts", value: accounts.length },
-        { label: "Bookings", value: bookings.length },
-        { label: "Payments", value: payments.length },
-        { label: "Projects", value: projects.length },
-      ].map((item) => (
-        <div key={item.label} className="glass-card rounded-2xl p-5">
-          <p className="text-xs text-slate-400">{item.label}</p>
-          <p className="mt-1 text-2xl font-bold text-white">{item.value}</p>
-        </div>
-      ))}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {[
+          {
+            label: "Platform accounts",
+            value: accounts.length,
+            detail: "Registered profiles",
+            href: "#account-access",
+            color: "text-blue-200",
+          },
+          {
+            label: "Applications to review",
+            value: pendingApplications,
+            detail: `${applications.length} applications loaded`,
+            href: "#theatre-applications",
+            color: "text-amber-200",
+          },
+          {
+            label: "Live partner venues",
+            value: activePartnerVenues,
+            detail: "Active, non-demo listings",
+            href: "#venues",
+            color: "text-emerald-200",
+          },
+          {
+            label: "Bookings needing attention",
+            value: bookingsNeedingAttention,
+            detail: "Pending review or venue confirmation",
+            href: "#booking-records",
+            color: "text-purple-200",
+          },
+        ].map((item) => (
+          <a
+            key={item.label}
+            href={item.href}
+            className="glass-card group rounded-2xl border border-white/10 p-5 transition hover:-translate-y-0.5 hover:border-white/20 hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <p className="text-sm font-medium text-slate-300">{item.label}</p>
+              <span className={`text-xs font-semibold ${item.color}`}>View →</span>
+            </div>
+            <p className="mt-4 text-3xl font-bold text-white">{item.value.toLocaleString("en-IN")}</p>
+            <p className="mt-1 text-xs text-slate-500">{item.detail}</p>
+          </a>
+        ))}
       </div>
 
-      <section className="glass-card rounded-2xl p-6 space-y-4">
+      <section id="theatre-applications" className="glass-card scroll-mt-24 rounded-2xl p-6 space-y-4">
+        <div className="flex items-center gap-2">
+          <Building2 className="h-5 w-5 text-amber-300" />
+          <h2 className="text-lg font-semibold">Theatre applications ({applications.length})</h2>
+        </div>
+        {applications.length === 0 ? (
+          <p className="text-sm text-slate-400">No theatre applications have been submitted.</p>
+        ) : (
+          <div className="space-y-4">
+            {applications.map((application) => (
+              <article key={application.id} className="rounded-xl border border-white/10 bg-black/20 p-5 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-semibold text-white">{application.venueName}</h3>
+                    <p className="mt-1 text-xs text-slate-400">
+                      {application.businessName} · Submitted {new Date(application.createdAt).toLocaleDateString()}
+                    </p>
+                  </div>
+                  <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                    application.status === "approved"
+                      ? "bg-emerald-500/15 text-emerald-200"
+                      : application.status === "rejected"
+                        ? "bg-rose-500/15 text-rose-200"
+                        : "bg-amber-500/15 text-amber-200"
+                  }`}>
+                    {application.status.replace("_", " ")}
+                  </span>
+                </div>
+                <div className="grid gap-3 text-xs text-slate-300 sm:grid-cols-2">
+                  <p><span className="text-slate-500">Legal entity:</span> {application.legalName}{application.gstin ? ` · GSTIN ${application.gstin}` : ""}</p>
+                  <p><span className="text-slate-500">Address:</span> {application.address}</p>
+                  <p><span className="text-slate-500">Owner:</span> {application.ownerName} · {application.ownerEmail} · {application.ownerPhone}</p>
+                  <p><span className="text-slate-500">Account:</span> {accountEmail(application.userId)}</p>
+                </div>
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-slate-200">Screen inventory</p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {application.screenDetails.map((screen, index) => (
+                      <p key={`${application.id}-${index}`} className="rounded-lg bg-white/5 p-3 text-xs text-slate-300">
+                        {screen.name || "Screen"} · {screen.dimensions || "Dimensions not provided"} · {screen.capacity || 0} seats · INR {Number(screen.price || 0).toLocaleString("en-IN")} · {(screen.formats || []).join(", ")}
+                      </p>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {application.documentLinks.map((document) => (
+                    <a key={document.url} href={document.url} target="_blank" rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 text-xs text-blue-200 hover:bg-white/5">
+                      <FileText className="h-3.5 w-3.5" /> {document.name}
+                    </a>
+                  ))}
+                </div>
+                {application.reviewNote && (
+                  <p className="text-xs text-slate-400">Review note: {application.reviewNote}</p>
+                )}
+                {application.status === "pending_review" && (
+                  <div className="space-y-3 border-t border-white/10 pt-4">
+                    <label className="block text-xs text-slate-300">
+                      Review note (required when rejecting)
+                      <textarea
+                        value={reviewNotes[application.id] || ""}
+                        onChange={(event) => setReviewNotes((current) => ({ ...current, [application.id]: event.target.value }))}
+                        maxLength={1000}
+                        rows={2}
+                        className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-white outline-none focus:border-purple-400/60"
+                      />
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={pendingApplicationId === application.id}
+                        onClick={() => void reviewApplication(application.id, "approved")}
+                        className="rounded-lg bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+                      >
+                        {pendingApplicationId === application.id ? "Saving…" : "Approve and list venue"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={pendingApplicationId === application.id}
+                        onClick={() => void reviewApplication(application.id, "rejected")}
+                        className="rounded-lg bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"
+                      >
+                        Reject application
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section id="account-access" className="glass-card scroll-mt-24 rounded-2xl p-6 space-y-4">
         <div className="flex items-center gap-2">
           <Users className="w-5 h-5 text-blue-300" />
           <h2 className="text-lg font-semibold">Account access</h2>
         </div>
         <p className="text-xs text-slate-400">
-          Customers see only their own account. Network and venue-partner roles can monitor account and payment activity.
+          Network staff operate the network portal. Venue-partner access is granted only after an administrator approves a theatre application.
         </p>
         {accounts.length === 0 ? (
           <p className="text-sm text-slate-400">No registered accounts yet.</p>
@@ -184,7 +366,7 @@ export default function AdminConsole({
                           onChange={(event) => void updateRole(account.id, event.target.value)}
                           className="rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-xs text-white disabled:opacity-50"
                         >
-                          {ROLES.map((role) => (
+                          {[...(account.role === "venue_partner" ? ["venue_partner"] : []), ...ROLES].map((role) => (
                             <option key={role} value={role}>
                               {role}
                             </option>
@@ -200,7 +382,7 @@ export default function AdminConsole({
         )}
       </section>
 
-      <section className="glass-card rounded-2xl p-6 space-y-4">
+      <section id="project-records" className="glass-card scroll-mt-24 rounded-2xl p-6 space-y-4">
         <h2 className="text-lg font-semibold">Surprise projects ({projects.length})</h2>
         {projects.length === 0 ? (
           <p className="text-sm text-slate-400">No database projects yet.</p>
@@ -230,7 +412,7 @@ export default function AdminConsole({
         )}
       </section>
 
-      <section className="glass-card rounded-2xl p-6 space-y-4">
+      <section id="booking-records" className="glass-card scroll-mt-24 rounded-2xl p-6 space-y-4">
         <div className="flex items-center gap-2">
           <ShieldCheck className="w-5 h-5 text-amber-300" />
           <h2 className="text-lg font-semibold">Bookings ({bookings.length})</h2>
@@ -287,7 +469,7 @@ export default function AdminConsole({
         )}
       </section>
 
-      <section className="glass-card rounded-2xl p-6 space-y-4">
+      <section id="payment-records" className="glass-card scroll-mt-24 rounded-2xl p-6 space-y-4">
         <h2 className="text-lg font-semibold">Payment records ({payments.length})</h2>
         <p className="text-xs text-slate-400">
           Payment status and amounts only. Gateway signatures and credentials are never displayed.
@@ -322,7 +504,7 @@ export default function AdminConsole({
         )}
       </section>
 
-      <section className="glass-card rounded-2xl p-6 space-y-4">
+      <section id="venues" className="glass-card scroll-mt-24 rounded-2xl p-6 space-y-4">
         <h2 className="text-lg font-semibold">Venues ({venues.length})</h2>
         {venues.length === 0 ? (
           <p className="text-sm text-slate-400">No database venues yet.</p>

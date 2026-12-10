@@ -4,7 +4,7 @@ import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 
 export const metadata: Metadata = {
-  title: "SURPRIZO | Make Their Moment Unforgettable",
+  title: "SURPRIZOH | Make Their Moment Unforgettable",
   description:
     "Display personalized photos, videos, birthday wishes, anniversary messages, and proposals on cinema theatre screens and shopping mall digital displays across India.",
 };

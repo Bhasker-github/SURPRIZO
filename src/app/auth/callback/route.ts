@@ -13,41 +13,14 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(new URL("/auth?error=oauth-callback", request.url));
   }
 
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", data.user.id)
-    .maybeSingle();
-
-  if (profileError || !profile) {
-    await supabase.auth.signOut();
-    return NextResponse.redirect(new URL("/auth?error=account-profile", request.url));
-  }
-
-  if (!["customer", "admin", "network"].includes(profile.role)) {
-    await supabase.auth.signOut();
-    return NextResponse.redirect(new URL("/auth?error=unsupported-role", request.url));
-  }
-
   const { error: activityError } = await supabase.rpc("record_user_activity", {
     p_event_type: "sign_in_succeeded",
     p_booking_reference: null,
     p_amount_inr: null,
   });
-
   if (activityError) {
-    await supabase.auth.signOut();
-    return NextResponse.redirect(new URL("/auth?error=activity-log", request.url));
+    console.error("OAuth sign-in succeeded, but network activity was not recorded.", activityError);
   }
 
-  const destination =
-    profile.role === "admin"
-      ? "/admin"
-      : profile.role === "network"
-        ? "/network"
-        : profile.role === "customer"
-          ? "/dashboard"
-          : "/auth?error=unsupported-role";
-
-  return NextResponse.redirect(new URL(destination, request.url));
+  return NextResponse.redirect(new URL("/dashboard", request.url));
 }

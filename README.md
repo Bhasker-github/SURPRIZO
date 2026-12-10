@@ -1,8 +1,8 @@
-# SURPRIZO – Premium Big Screen Surprise Experience Platform
+# SURPRIZOH – Premium Big Screen Surprise Experience Platform
 
 > **Tagline:** *"Make Their Moment Unforgettable."*
 
-SURPRIZO is a full-stack Next.js, TypeScript, Tailwind CSS, Supabase, and Razorpay platform that enables customers to design personalized big-screen surprises and request slots on cinema theatre screens and shopping mall digital displays across India.
+SURPRIZOH is a full-stack Next.js, TypeScript, Tailwind CSS, Supabase, and Razorpay platform that enables customers to design personalized big-screen surprises and request slots on cinema theatre screens and shopping mall digital displays across India.
 
 ## Project Structure
 
@@ -61,12 +61,16 @@ The first page is the sign-in/sign-up screen. All application pages require a Su
    - `20261203020000_catalog_seed_and_public_read.sql`
    - `20261203030000_authenticated_booking_workflows.sql`
    - `20261203040000_payment_order_rate_limiting.sql`
-   These migrations seed the sample catalog into Supabase, set read policies, create the private media bucket and storage policies, and install authenticated booking/payment state functions.
-4. Add your Supabase Project URL and Anon Key to `.env.local`. Never expose a Service Role Key in browser code.
-5. Enable **Email** under **Authentication → Providers**. Configure email delivery if email confirmation or password recovery is enabled. Email sign-in uses a password; the app does not use email OTP.
-6. To enable Google sign-in, create a **Web application** OAuth client in [Google Auth Platform](https://console.cloud.google.com/auth/clients). Add your app origins (for example `http://localhost:3000` and `https://<your-vercel-domain>`) as authorized JavaScript origins. Add the Supabase callback URL shown on **Authentication → Providers → Google** as an authorized redirect URI in Google.
-7. Paste the Google OAuth Client ID and Client Secret into **Authentication → Providers → Google** in Supabase, then enable and save the provider. Keep the client secret in Supabase; do not put it in `.env.local`, browser code, or source control.
-8. In **Authentication → URL Configuration**, set the Site URL to your production app URL and allow redirect URLs for `http://localhost:3000/auth/callback` and `https://<your-vercel-domain>/auth/callback` (include each deployed domain you use).
+   - `20261203050000_venue_partner_onboarding.sql`
+   - `20261209033000_fix_network_application_queue_ambiguity.sql`
+   - `20261211010000_repair_customer_profiles.sql`
+   These migrations seed the sample catalog, set read policies, create private storage buckets, install authenticated booking/payment workflows, and add theatre-partner application and admin review functions.
+4. For the optional Enterprise Command Center, login lockout tracking, audit logs, session tracking, and helpdesk tables, also run `supabase/enterprise_upgrade.sql`.
+5. Add your Supabase Project URL and Anon Key to `.env.local`. Never expose a Service Role Key in browser code.
+6. Enable **Email** under **Authentication → Providers**. Configure email delivery if email confirmation or password recovery is enabled. Email sign-in uses a password; the app does not use email OTP.
+7. To enable Google sign-in, create a **Web application** OAuth client in [Google Auth Platform](https://console.cloud.google.com/auth/clients). Add your app origins (for example `http://localhost:3000` and `https://<your-vercel-domain>`) as authorized JavaScript origins. Add the Supabase callback URL shown on **Authentication → Providers → Google** as an authorized redirect URI in Google.
+8. Paste the Google OAuth Client ID and Client Secret into **Authentication → Providers → Google** in Supabase, then enable and save the provider. Keep the client secret in Supabase; do not put it in `.env.local`, browser code, or source control.
+9. In **Authentication → URL Configuration**, set the Site URL to your production app URL and allow redirect URLs for `http://localhost:3000/auth/callback` and `https://<your-vercel-domain>/auth/callback` (include each deployed domain you use).
 
 Users sign in or register with their email address and password, or continue with Google. Registration asks for a name and new accounts always receive the Customer role. Supabase may require new accounts to confirm their email before the first password sign-in. Admin, Network, and Venue Partner access is determined by the role already assigned to the authenticated user's Supabase profile. No phone number or role selection is needed.
 
@@ -75,8 +79,10 @@ Typing a staff email does not grant staff access: the user must authenticate wit
 ### Roles and staff access
 
 - Public registration always creates a **Customer** account. People cannot choose or elevate their own role.
-- **Admin** can review registered account emails, bookings, payment status, and assign Customer, Network, Venue Partner, or Admin roles. Admins cannot change their own role, and the last Admin cannot be demoted.
-- **Network** and **Venue Partner** can view account email/name and recent successful sign-ins, checkout starts, and user-initiated payment cancellations. The monitor does not expose passwords, card information, payment signatures, or API secrets. A cancellation entry records the user's action; it does not mean a refund was processed.
+- **Admin** can review registered account emails, bookings, payment status, and assign Customer, Network, or Admin roles. Venue Partner access is granted through the theatre-application approval workflow. Admins cannot change their own role, and the last Admin cannot be demoted.
+- **Network** can view operational activity and a limited theatre-application queue; private owner documents and contact details are restricted to the applicant and administrators.
+- **Venue Partner** access is granted only after an administrator approves a customer-submitted theatre application. The application captures venue/address, owner contact, screen inventory and indicative pricing, business/legal details, optional GSTIN, and private proof documents. Approval creates the venue and screens in the catalogue.
+- The venue-partner application flow records indicative prices only; it does not collect money. Configure and verify a payment gateway separately before processing production payments.
 - The activity log starts after the migration is installed; it does not include events from before setup.
 - Surprise projects, private media metadata/files, booking requests, and payment records are persisted in Supabase; the app does not use browser storage as a source of truth.
 - The venue/category/template catalog is read from Supabase. Seed venues are sample listings and cannot be approved for payment. Add and verify real venue records before taking production bookings.
@@ -93,7 +99,7 @@ SET role = 'admin'
 WHERE lower(email) = lower('you@example.com');
 ```
 
-Use inboxes you control, and create/invite each staff account in Supabase Authentication before assigning its role. An existing Admin can assign Network or Venue Partner access in the Admin Console; for initial provisioning, update the matching profile role in the SQL Editor.
+Use inboxes you control, and create/invite each staff account in Supabase Authentication before assigning its role. An existing Admin can assign Network access in the Admin Console. Venue Partner access is granted only by approving a theatre application; for initial Admin or Network provisioning, update the matching profile role in the SQL Editor.
 
 After adding `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in Vercel Project Settings, redeploy. Without Supabase, catalog and protected account workflows are unavailable.
 

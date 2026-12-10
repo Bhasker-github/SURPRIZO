@@ -27,11 +27,12 @@ function BookContent() {
   const [venues, setVenues] = useState<Awaited<ReturnType<typeof fetchVenues>>>([]);
   const [venueId, setVenueId] = useState(initialVenueId);
   const [screenId, setScreenId] = useState("");
-  const [slotDate, setSlotDate] = useState(() => {
+  const minimumSlotDate = (() => {
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
     return `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, "0")}-${String(tomorrow.getDate()).padStart(2, "0")}`;
-  });
+  })();
+  const [slotDate, setSlotDate] = useState(minimumSlotDate);
   const [slotTime, setSlotTime] = useState("");
   const [duration, setDuration] = useState(60);
   const [consent, setConsent] = useState(false);
@@ -113,12 +114,19 @@ function BookContent() {
     return () => {
       active = false;
     };
-  }, [initialProjectId, router]);
+  }, [initialProjectId, initialVenueId, router]);
 
   useEffect(() => {
     if (!selectedVenue) return;
     setScreenId(selectedVenue.screens[0]?.id || "");
   }, [venueId, venues, selectedVenue]);
+
+  useEffect(() => {
+    if (!selectedScreen) return;
+    if (duration > selectedScreen.maxDurationSeconds) {
+      setDuration(selectedScreen.maxDurationSeconds >= 60 ? 60 : 30);
+    }
+  }, [duration, selectedScreen]);
 
   const durationMultiplier = duration === 30 ? 0.75 : duration === 120 ? 1.5 : 1;
   const baseAmount = selectedScreen ? Math.round(selectedScreen.basePriceInr * durationMultiplier) : 0;
@@ -301,7 +309,7 @@ function BookContent() {
                   type="date"
                   value={slotDate}
                   onChange={(e) => setSlotDate(e.target.value)}
-                  min={slotDate}
+                  min={minimumSlotDate}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/15 text-sm text-white"
                 />
               </div>
@@ -325,9 +333,9 @@ function BookContent() {
                   onChange={(e) => setDuration(Number(e.target.value))}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/15 text-sm text-white"
                 >
-                  <option value={30}>30 Seconds</option>
-                  <option value={60}>60 Seconds</option>
-                  <option value={120}>120 Seconds</option>
+                  <option value={30} disabled={(selectedScreen?.maxDurationSeconds ?? 0) < 30}>30 Seconds</option>
+                  <option value={60} disabled={(selectedScreen?.maxDurationSeconds ?? 0) < 60}>60 Seconds</option>
+                  <option value={120} disabled={(selectedScreen?.maxDurationSeconds ?? 0) < 120}>120 Seconds</option>
                 </select>
               </div>
             </div>

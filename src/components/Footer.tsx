@@ -7,7 +7,12 @@ import { Film, Mail, Phone, MapPin, Shield } from "lucide-react";
 
 export function Footer() {
   const pathname = usePathname();
-  if (pathname === "/auth") return null;
+  if (
+    pathname.startsWith("/auth") ||
+    pathname.startsWith("/admin") ||
+    pathname.startsWith("/network") ||
+    pathname.startsWith("/dashboard")
+  ) return null;
 
   return (
     <footer className="border-t border-white/10 bg-[#050608] text-slate-300">
@@ -49,10 +54,10 @@ export function Footer() {
               Policies & Trust
             </h4>
             <ul className="space-y-2.5 text-sm text-slate-400">
-              <li><Link href="/#faq" className="hover:text-white transition">Content Moderation Policy</Link></li>
-              <li><Link href="/#faq" className="hover:text-white transition">Privacy & Private Media</Link></li>
-              <li><Link href="/#faq" className="hover:text-white transition">Venue Confirmation Terms</Link></li>
-              <li><Link href="/#faq" className="hover:text-white transition">Refund & Cancellation</Link></li>
+              <li><Link href="/home#faq" className="hover:text-white transition">Content Moderation Policy</Link></li>
+              <li><Link href="/home#faq" className="hover:text-white transition">Privacy & Private Media</Link></li>
+              <li><Link href="/home#faq" className="hover:text-white transition">Venue Confirmation Terms</Link></li>
+              <li><Link href="/home#faq" className="hover:text-white transition">Refund & Cancellation</Link></li>
             </ul>
           </div>
 
@@ -82,7 +87,7 @@ export function Footer() {
         </div>
 
         <div className="mt-12 pt-8 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-          <p>© {new Date().getFullYear()} SURPRIZO Experiences Pvt. Ltd. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} SURPRIZO. All rights reserved.</p>
           <p>
             Sample listings are identified. All booking requests require venue confirmation; payments are not collected at request time.
           </p>

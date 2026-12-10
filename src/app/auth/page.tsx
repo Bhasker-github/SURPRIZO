@@ -1,15 +1,17 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
+  Eye,
+  EyeOff,
   LockKeyhole,
   Mail,
-  ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import HomePage from "@/app/page";
+import HomePage from "@/app/home/HomePage";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 
 type AuthMode = "login" | "register";
@@ -20,8 +22,11 @@ export default function AuthPage() {
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
   const [password, setPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState<{ type: "error" | "info"; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [showResendVerification, setShowResendVerification] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -30,62 +35,10 @@ export default function AuthPage() {
 
     if (error === "oauth-callback") {
       setMessage({ type: "error", text: "Sign-in could not be completed. Please try again." });
-    } else if (error === "account-profile") {
-      setMessage({ type: "error", text: "Your account profile is unavailable. Please contact support." });
-    } else if (error === "activity-log") {
-      setMessage({ type: "error", text: "We could not verify your account activity. Please try again." });
-    } else if (error === "unsupported-role") {
-      setMessage({ type: "error", text: "This account does not have access to SURPRIZO." });
-    } else if (error === "session-check") {
-      setMessage({ type: "error", text: "Your sign-in session could not be verified. Please sign in again." });
     } else if (setup === "supabase") {
       setMessage({ type: "error", text: "Sign-in is temporarily unavailable while the account service is configured." });
     }
   }, []);
-
-  const routeAuthenticatedUser = async (userId: string) => {
-    const supabase = createClient();
-    const { data: profile, error: profileError } = await supabase
-      .from("profiles")
-      .select("role")
-      .eq("id", userId)
-      .maybeSingle();
-
-    if (profileError || !profile) {
-      await supabase.auth.signOut();
-      setMessage({
-        type: "error",
-        text: profileError?.message || "Your account profile is unavailable. Please contact support.",
-      });
-      return;
-    }
-
-    const destinations: Record<string, string> = {
-      customer: "/dashboard",
-      admin: "/admin",
-      network: "/network",
-      venue_partner: "/network",
-    };
-    const destination = destinations[profile.role];
-    if (!destination) {
-      await supabase.auth.signOut();
-      setMessage({ type: "error", text: "This account role is not enabled. Please contact support." });
-      return;
-    }
-
-    const { error: activityError } = await supabase.rpc("record_user_activity", {
-      p_event_type: "sign_in_succeeded",
-      p_booking_reference: null,
-      p_amount_inr: null,
-    });
-    if (activityError) {
-      await supabase.auth.signOut();
-      setMessage({ type: "error", text: "Sign-in activity could not be recorded. Please try again." });
-      return;
-    }
-
-    router.replace(destination);
-  };
 
   const authenticateWithPassword = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -105,15 +58,23 @@ export default function AuthPage() {
     try {
       const supabase = createClient();
       if (mode === "login") {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email: normalizedEmail,
-          password,
+        const res = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: normalizedEmail,
+            password,
+            rememberMe,
+          }),
         });
-        if (error || !data.user) {
-          setMessage({ type: "error", text: "Email or password is incorrect. Please try again." });
+        const loginData = await res.json();
+        if (!res.ok) {
+          setShowResendVerification(res.status === 401);
+          setMessage({ type: "error", text: loginData.error || "Email or password is incorrect. Please try again." });
           return;
         }
-        await routeAuthenticatedUser(data.user.id);
+        setShowResendVerification(false);
+        router.replace("/dashboard");
       } else {
         const { data, error } = await supabase.auth.signUp({
           email: normalizedEmail,
@@ -129,13 +90,14 @@ export default function AuthPage() {
           return;
         }
         if (!data.session) {
+          setShowResendVerification(true);
           setMessage({
             type: "info",
             text: "Account created. Check your email for the confirmation link, then sign in with your password.",
           });
           return;
         }
-        await routeAuthenticatedUser(data.user.id);
+        router.replace("/dashboard");
       }
     } catch (error) {
       setMessage({
@@ -158,7 +120,9 @@ export default function AuthPage() {
     try {
       const { error } = await createClient().auth.signInWithOAuth({
         provider: "google",
-        options: { redirectTo: `${window.location.origin}/auth/callback` },
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback`,
+        },
       });
       if (error) {
         setMessage({ type: "error", text: error.message });
@@ -177,6 +141,32 @@ export default function AuthPage() {
     setMode(nextMode);
     setPassword("");
     setMessage(null);
+    setShowResendVerification(false);
+  };
+
+  const resendVerificationEmail = async () => {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) return;
+
+    setLoading(true);
+    try {
+      const { error } = await createClient().auth.resend({
+        type: "signup",
+        email: normalizedEmail,
+      });
+      if (error) {
+        setMessage({ type: "error", text: "Unable to resend the email right now. Please try again later." });
+        return;
+      }
+      setMessage({
+        type: "info",
+        text: "If this address has an account awaiting verification, a confirmation email has been sent.",
+      });
+    } catch {
+      setMessage({ type: "error", text: "Unable to resend the email right now. Please try again later." });
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -191,7 +181,7 @@ export default function AuthPage() {
 
       <section
         aria-labelledby="auth-title"
-        className="relative z-10 my-auto max-h-[calc(100dvh-2rem)] w-full max-w-[440px] overflow-y-auto rounded-[30px] border border-white/15 bg-[#090b12]/90 p-6 shadow-[0_35px_120px_rgba(0,0,0,0.72)] backdrop-blur-2xl sm:p-8"
+        className="hide-scrollbar relative z-10 my-auto max-h-[calc(100dvh-2rem)] w-full max-w-[440px] overflow-y-auto rounded-[30px] border border-white/15 bg-[#090b12]/90 p-6 shadow-[0_35px_120px_rgba(0,0,0,0.72)] backdrop-blur-2xl sm:p-8"
       >
         <div className="absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-amber-300/70 to-transparent" />
         <div className="space-y-5">
@@ -251,6 +241,16 @@ export default function AuthPage() {
               {message.text}
             </div>
           )}
+          {showResendVerification && mode === "login" && (
+            <button
+              type="button"
+              onClick={() => void resendVerificationEmail()}
+              disabled={loading}
+              className="w-full rounded-xl border border-white/15 px-4 py-2.5 text-sm font-medium text-slate-200 transition hover:bg-white/10 disabled:opacity-50"
+            >
+              Resend confirmation email
+            </button>
+          )}
 
           <>
               <form onSubmit={authenticateWithPassword} className="space-y-3">
@@ -284,7 +284,10 @@ export default function AuthPage() {
                       inputMode="email"
                       required
                       value={email}
-                      onChange={(event) => setEmail(event.target.value)}
+                      onChange={(event) => {
+                        setEmail(event.target.value);
+                        setShowResendVerification(false);
+                      }}
                       placeholder="you@example.com"
                       className="w-full rounded-xl border border-white/15 bg-black/35 py-3 pl-11 pr-4 text-sm text-white outline-none transition placeholder:text-slate-500 focus:border-purple-400/70 focus:ring-4 focus:ring-purple-500/10"
                     />
@@ -298,20 +301,44 @@ export default function AuthPage() {
                     <LockKeyhole className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                     <input
                       id="password"
-                      type="password"
+                      type={showPassword ? "text" : "password"}
                       autoComplete={mode === "login" ? "current-password" : "new-password"}
                       minLength={6}
                       required
                       value={password}
                       onChange={(event) => setPassword(event.target.value)}
                       placeholder="Enter your password"
-                      className="w-full rounded-xl border border-white/15 bg-black/35 py-3 pl-11 pr-4 text-sm text-white outline-none transition placeholder:text-slate-500 focus:border-purple-400/70 focus:ring-4 focus:ring-purple-500/10"
+                      className="w-full rounded-xl border border-white/15 bg-black/35 py-3 pl-11 pr-11 text-sm text-white outline-none transition placeholder:text-slate-500 focus:border-purple-400/70 focus:ring-4 focus:ring-purple-500/10"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 transition hover:text-white"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
                   </div>
                   {mode === "register" && (
                     <p className="mt-1.5 text-xs text-slate-400">Use at least 6 characters.</p>
                   )}
                 </div>
+                {mode === "login" && (
+                  <div className="flex items-center justify-between text-xs">
+                    <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={rememberMe}
+                        onChange={(e) => setRememberMe(e.target.checked)}
+                        className="rounded border-white/20 bg-black/40"
+                      />
+                      Remember me
+                    </label>
+                    <Link href="/auth/forgot-password" className="text-amber-300 hover:underline">
+                      Forgot password?
+                    </Link>
+                  </div>
+                )}
                 <button
                   type="submit"
                   disabled={loading || !isSupabaseConfigured()}
@@ -349,15 +376,17 @@ export default function AuthPage() {
                 {loading ? "Connecting..." : "Continue with Google"}
               </button>
 
-              <p className="text-center text-xs leading-5 text-slate-400">
-                Admin, Network, and Venue Partner access is determined by your account role after sign-in.
-              </p>
+              <div className="pt-1 text-center">
+                <Link
+                  href="/home"
+                  className="text-xs font-medium text-slate-400 transition hover:text-amber-300"
+                >
+                  Explore SURPRIZO without signing in →
+                </Link>
+              </div>
+
           </>
 
-          <p className="flex items-center justify-center gap-2 border-t border-white/10 pt-4 text-center text-xs text-slate-400">
-            <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />
-            Secure access. Your role and data stay protected.
-          </p>
         </div>
       </section>
     </div>

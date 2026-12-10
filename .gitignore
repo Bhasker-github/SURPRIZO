@@ -30,3 +30,4 @@ pnpm-debug.log*
 # Local OS/editor files
 .DS_Store
 Thumbs.db
+.vercel

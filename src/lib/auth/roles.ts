@@ -25,6 +25,10 @@ export async function getAuthenticatedProfile(): Promise<{
     error: userError,
   } = await supabase.auth.getUser();
 
+  if (userError?.name === "AuthSessionMissingError") {
+    return { supabase, profile: null };
+  }
+
   if (userError) {
     throw new Error(`Unable to verify the current user: ${userError.message}`);
   }
@@ -78,8 +82,8 @@ export async function requireAccountRole(
 
   if (!allowedRoles.includes(profile.role)) {
     if (profile.role === "admin") redirect("/admin");
-    if (profile.role === "network" || profile.role === "venue_partner") redirect("/network");
-    if (profile.role === "customer") redirect("/dashboard");
+    if (profile.role === "network") redirect("/network");
+    if (profile.role === "customer" || profile.role === "venue_partner") redirect("/dashboard");
     redirect("/auth?error=unsupported-role");
   }
 

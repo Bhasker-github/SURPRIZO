@@ -4,12 +4,14 @@ import AdminConsole, {
   AdminPayment,
   AdminProject,
   AdminVenue,
+  AdminVenueApplication,
 } from "./AdminConsole";
+import DashboardRefreshControl from "@/components/DashboardRefreshControl";
 import { requireAccountRole } from "@/lib/auth/roles";
 
 export default async function AdminDashboardPage() {
   const { supabase, profile } = await requireAccountRole(["admin"]);
-  const [accountsResult, bookingsResult, paymentsResult, projectsResult, venuesResult] = await Promise.all([
+  const [accountsResult, bookingsResult, paymentsResult, projectsResult, venuesResult, applicationsResult] = await Promise.all([
     supabase
       .from("profiles")
       .select("id, email, full_name, phone, city, role, created_at")
@@ -34,6 +36,11 @@ export default async function AdminDashboardPage() {
       .select("id, name, city, category, is_active, is_demo")
       .order("name", { ascending: true })
       .limit(500),
+    supabase
+      .from("venue_partner_applications")
+      .select("id, user_id, business_name, legal_name, gstin, venue_name, address_line, area, city, state, postal_code, owner_name, owner_email, owner_phone, screen_details, document_paths, status, review_note, created_at")
+      .order("created_at", { ascending: false })
+      .limit(200),
   ]);
 
   if (accountsResult.error) {
@@ -51,6 +58,9 @@ export default async function AdminDashboardPage() {
   if (venuesResult.error) {
     throw new Error(`Unable to load venues: ${venuesResult.error.message}`);
   }
+  if (applicationsResult.error) {
+    throw new Error(`Unable to load theatre applications: ${applicationsResult.error.message}`);
+  }
 
   const accounts: AdminAccount[] = (accountsResult.data || []).map((account) => ({
     id: account.id,
@@ -61,6 +71,7 @@ export default async function AdminDashboardPage() {
     role: account.role,
     createdAt: account.created_at,
   }));
+  const venueById = new Map((venuesResult.data || []).map((venue) => [venue.id, venue]));
   const bookings: AdminBooking[] = (bookingsResult.data || []).map((booking) => ({
     id: booking.id,
     bookingReference: booking.booking_reference,
@@ -70,7 +81,7 @@ export default async function AdminDashboardPage() {
     createdAt: booking.created_at,
     slotDate: booking.slot_date,
     slotTime: booking.slot_time,
-    isDemoVenue: Boolean(venuesResult.data?.find((venue) => venue.id === booking.venue_id)?.is_demo),
+    isDemoVenue: venueById.get(booking.venue_id)?.is_demo ?? false,
   }));
   const payments: AdminPayment[] = (paymentsResult.data || []).map((payment) => ({
     id: payment.id,
@@ -97,24 +108,93 @@ export default async function AdminDashboardPage() {
     isActive: venue.is_active,
     isDemo: venue.is_demo,
   }));
+  const applicationRows = applicationsResult.data || [];
+  const allDocumentPaths = [...new Set(applicationRows.flatMap((application) => application.document_paths))];
+  const signedDocuments = allDocumentPaths.length > 0
+    ? await supabase.storage.from("venue-application-documents").createSignedUrls(allDocumentPaths, 60 * 60)
+    : { data: [], error: null };
+  if (signedDocuments.error) {
+    throw new Error(`Unable to create private proof-document links: ${signedDocuments.error.message}`);
+  }
+  const signedDocumentRows = signedDocuments.data || [];
+  if (signedDocumentRows.length !== allDocumentPaths.length) {
+    throw new Error("Unable to create one or more private proof-document links.");
+  }
+  const signedUrlByPath = new Map<string, string>();
+  for (const document of signedDocumentRows) {
+    if (!document.path || !document.signedUrl) {
+      throw new Error("Unable to create one or more private proof-document links.");
+    }
+    signedUrlByPath.set(document.path, document.signedUrl);
+  }
+  const applications: AdminVenueApplication[] = applicationRows.map((application) => ({
+    id: application.id,
+    userId: application.user_id,
+    businessName: application.business_name,
+    legalName: application.legal_name,
+    gstin: application.gstin || "",
+    venueName: application.venue_name,
+    address: [application.address_line, application.area, application.city, application.state, application.postal_code]
+      .filter(Boolean)
+      .join(", "),
+    ownerName: application.owner_name,
+    ownerEmail: application.owner_email,
+    ownerPhone: application.owner_phone,
+    screenDetails: Array.isArray(application.screen_details) ? application.screen_details : [],
+    documentLinks: application.document_paths.flatMap((path: string) => {
+      const url = signedUrlByPath.get(path);
+      return url
+        ? [{ name: path.split("/").pop() || "Proof document", url }]
+        : [];
+    }),
+    status: application.status,
+    reviewNote: application.review_note || "",
+    createdAt: application.created_at,
+  }));
+  const pendingApplicationCount = applications.filter(
+    (application) => application.status === "pending_review",
+  ).length;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
-      <div>
-        <span className="text-xs font-semibold uppercase tracking-[0.2em] text-amber-400">
-          Administrator
-        </span>
-        <h1 className="text-3xl font-bold mt-1">SURPRIZO Admin Console</h1>
-        <p className="mt-2 text-sm text-slate-400">
-          Manage account access and review platform booking and payment records.
-        </p>
-      </div>
+    <div className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
+      <header className="glass-card rounded-3xl border border-white/10 bg-gradient-to-br from-slate-900/90 via-slate-950/80 to-amber-950/30 p-6 sm:p-8">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+          <div>
+            <span className="text-xs font-semibold uppercase tracking-[0.2em] text-amber-400">
+              Administrator
+            </span>
+            <h1 className="mt-2 text-3xl font-bold text-white sm:text-4xl">Operations dashboard</h1>
+            <p className="mt-2 max-w-2xl text-sm text-slate-300">
+              Review theatre partners, manage access, and monitor platform activity from one place.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <DashboardRefreshControl />
+            <a
+              href="#theatre-applications"
+              className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-amber-300"
+            >
+              Review applications
+              <span className="rounded-full bg-slate-950/15 px-2 py-0.5 text-xs">
+                {pendingApplicationCount}
+              </span>
+            </a>
+            <a
+              href="#account-access"
+              className="rounded-xl border border-white/15 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/10"
+            >
+              Manage accounts
+            </a>
+          </div>
+        </div>
+      </header>
       <AdminConsole
         accounts={accounts}
         bookings={bookings}
         payments={payments}
         projects={projects}
         venues={venues}
+        applications={applications}
         currentAdminId={profile.id}
       />
     </div>

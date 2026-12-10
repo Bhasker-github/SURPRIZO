@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   phone TEXT,
   city TEXT,
   avatar_url TEXT,
-  role TEXT NOT NULL DEFAULT 'customer' CHECK (role IN ('customer', 'admin', 'venue_partner')),
+  role TEXT NOT NULL DEFAULT 'customer' CHECK (role IN ('customer', 'admin', 'network', 'venue_partner')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

@@ -89,6 +89,9 @@ export async function POST(request: NextRequest) {
     }
     const gstAmountInr = Math.round(baseAmountInr * 0.18);
     const totalAmountInr = baseAmountInr + gstAmountInr;
+    if (!Number.isSafeInteger(gstAmountInr) || !Number.isSafeInteger(totalAmountInr) || totalAmountInr <= 0) {
+      return NextResponse.json({ error: "This booking has an unsupported duration or price." }, { status: 409 });
+    }
     if (
       booking.base_amount_inr !== baseAmountInr ||
       booking.gst_amount_inr !== gstAmountInr ||

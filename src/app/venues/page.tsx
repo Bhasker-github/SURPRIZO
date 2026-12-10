@@ -180,7 +180,9 @@ export default function VenuesPage() {
                         {venue.name}
                       </h2>
                       {venue.rating > 0 && (
-                        <span className="text-xs font-semibold text-amber-400">★ {venue.rating}</span>
+                        <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-amber-400">
+                          ★ {venue.rating}
+                        </span>
                       )}
                     </div>
                     <p className="text-xs text-slate-400 flex items-center gap-1.5">

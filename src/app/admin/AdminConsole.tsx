@@ -105,6 +105,7 @@ export default function AdminConsole({
   const [pendingBookingId, setPendingBookingId] = useState<string | null>(null);
   const [pendingApplicationId, setPendingApplicationId] = useState<string | null>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [previewDoc, setPreviewDoc] = useState<{ name: string; url: string } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [appStatusFilter, setAppStatusFilter] = useState<"all" | "pending_review" | "approved" | "rejected">("all");
@@ -364,10 +365,14 @@ export default function AdminConsole({
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {application.documentLinks.map((document) => (
-                    <a key={document.url} href={document.url} target="_blank" rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 text-xs text-blue-200 hover:bg-white/5">
-                      <FileText className="h-3.5 w-3.5" /> {document.name}
-                    </a>
+                    <button
+                      key={document.url}
+                      type="button"
+                      onClick={() => setPreviewDoc(document)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 text-xs text-blue-200 hover:bg-white/5"
+                    >
+                      <FileText className="h-3.5 w-3.5" /> Preview: {document.name}
+                    </button>
                   ))}
                 </div>
                 {application.reviewNote && (
@@ -375,6 +380,24 @@ export default function AdminConsole({
                 )}
                 {application.status === "pending_review" && (
                   <div className="space-y-3 border-t border-white/10 pt-4">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        "Incomplete verification documents",
+                        "Invalid or mismatched GSTIN",
+                        "Screen pricing or specs unclear",
+                      ].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() =>
+                            setReviewNotes((current) => ({ ...current, [application.id]: preset }))
+                          }
+                          className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-white/10"
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
                     <label className="block text-xs text-slate-300">
                       Review note (required when rejecting)
                       <textarea
@@ -570,7 +593,7 @@ export default function AdminConsole({
                         onChange={(event) => void updateBookingStatus(booking.id, event.target.value)}
                         className="rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-xs text-white disabled:opacity-50"
                       >
-                        {[booking.status, "Awaiting Venue Confirmation", "Payment Pending", "Rejected", "Completed"]
+                        {[booking.status, "Under Review", "Venue Approved", "Awaiting Venue Confirmation", "Payment Pending", "Confirmed", "Rejected", "Completed"]
                           .filter((status, index, list) => list.indexOf(status) === index)
                           .filter((status) => status !== "Payment Pending" || !booking.isDemoVenue || status === booking.status)
                           .map((status) => <option key={status} value={status}>{status}</option>)}
@@ -639,6 +662,42 @@ export default function AdminConsole({
           </div>
         )}
       </section>
+      {previewDoc && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Preview ${previewDoc.name}`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+        >
+          <div className="glass-card flex h-[80vh] w-full max-w-4xl flex-col rounded-2xl border border-white/15 bg-[#0b0f1c] p-4">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <h3 className="text-sm font-semibold text-white">{previewDoc.name}</h3>
+              <div className="flex items-center gap-2">
+                <a
+                  href={previewDoc.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-blue-200 hover:bg-white/10"
+                >
+                  Open in new tab
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewDoc(null)}
+                  className="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+            <iframe
+              src={previewDoc.url}
+              title={previewDoc.name}
+              className="mt-3 flex-1 w-full rounded-xl border border-white/10 bg-white"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

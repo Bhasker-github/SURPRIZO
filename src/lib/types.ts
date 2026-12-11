@@ -1,13 +1,28 @@
 export type BookingStatus =
   | "Draft"
+  | "Submitted"
+  | "Under Review"
   | "Pending Review"
   | "Awaiting Venue Confirmation"
+  | "Venue Approved"
   | "Payment Pending"
   | "Confirmed"
   | "Scheduled"
   | "Completed"
   | "Rejected"
   | "Cancelled";
+
+export interface NotificationItem {
+  id: string;
+  title: string;
+  message: string;
+  category: "booking" | "approval" | "slot" | "system";
+  linkUrl: string | null;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export type SlotState = "available" | "pending" | "confirmed" | "blocked";
 
 export type VenueCategory = "cinema" | "mall" | "billboard" | "event_screen";
 

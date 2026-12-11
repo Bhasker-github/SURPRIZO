@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import NotificationBell from "./NotificationBell";
 
 interface NavigationLink {
   href: string;
@@ -35,6 +36,7 @@ const PUBLIC_LINKS: NavigationLink[] = [
 
 const PORTAL_LINKS: Array<NavigationLink & { roles: string[] }> = [
   { href: "/dashboard", label: "Customer Dashboard", roles: ["customer", "venue_partner", "network", "admin"] },
+  { href: "/theatre", label: "Theatre Portal", roles: ["venue_partner", "admin"] },
   { href: "/enterprise", label: "Enterprise Command", roles: ["customer", "venue_partner", "network", "admin"] },
   { href: "/admin", label: "Admin Dashboard", roles: ["admin"] },
   { href: "/network", label: "Network Monitor", roles: ["network", "admin"] },
@@ -43,10 +45,24 @@ const PORTAL_LINKS: Array<NavigationLink & { roles: string[] }> = [
 function getDefaultPortalForRole(role: string | null): { href: string; label: string } {
   if (role === "admin") return { href: "/admin", label: "Admin Console" };
   if (role === "network") return { href: "/network", label: "Network Monitor" };
+  if (role === "venue_partner") return { href: "/theatre", label: "Theatre Portal" };
   return { href: "/dashboard", label: "Dashboard" };
 }
 
 function getPortalNavigation(pathname: string): PortalNavigation | null {
+  if (pathname.startsWith("/theatre")) {
+    return {
+      home: "/theatre",
+      label: "THEATRE PARTNER PORTAL",
+      accent: "amber",
+      links: [
+        { href: "/theatre", label: "Slot Calendar" },
+        { href: "/theatre#booking-requests", label: "Booking Requests" },
+        { href: "/dashboard", label: "Customer View" },
+      ],
+    };
+  }
+
   if (pathname.startsWith("/admin")) {
     return {
       home: "/admin",
@@ -105,6 +121,7 @@ export function Navbar() {
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [isSignedIn, setIsSignedIn] = useState(false);
+  const [userId, setUserId] = useState<string | null>(null);
   const [userRole, setUserRole] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
@@ -118,21 +135,23 @@ export function Navbar() {
     const supabase = createClient();
     let active = true;
 
-    const loadAuthAndRole = async (userId: string | null, email: string | null) => {
+    const loadAuthAndRole = async (nextUserId: string | null, email: string | null) => {
       if (!active) return;
-      if (!userId) {
+      if (!nextUserId) {
         setIsSignedIn(false);
+        setUserId(null);
         setUserRole(null);
         setUserEmail(null);
         setAuthChecked(true);
         return;
       }
       setIsSignedIn(true);
+      setUserId(nextUserId);
       setUserEmail(email);
       const { data: profileData } = await supabase
         .from("profiles")
         .select("role")
-        .eq("id", userId)
+        .eq("id", nextUserId)
         .maybeSingle();
       if (!active) return;
       setUserRole(profileData?.role || "customer");
@@ -290,6 +309,7 @@ export function Navbar() {
                   Public Site
                 </Link>
               )}
+              <NotificationBell userId={userId} />
               {userEmail && (
                 <div className="hidden xl:flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs">
                   <span className="max-w-[140px] truncate text-slate-300" title={userEmail}>

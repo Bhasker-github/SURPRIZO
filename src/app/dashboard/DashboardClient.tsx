@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { BookingRecord, BookingStatus, SurpriseProject } from "@/lib/types";
+import BookingStatusTimeline from "@/components/BookingStatusTimeline";
 import TheatreApplicationForm, { VenueApplicationSummary } from "./TheatreApplicationForm";
 
 interface DashboardClientProps {
@@ -74,6 +75,8 @@ declare global {
     Razorpay?: new (options: RazorpayCheckoutOptions) => RazorpayCheckoutInstance;
   }
 }
+
+const PAYMENTS_ENABLED = false;
 
 export default function DashboardClient({ accountId, role, application }: DashboardClientProps) {
   const router = useRouter();
@@ -345,12 +348,22 @@ export default function DashboardClient({ accountId, role, application }: Dashbo
             {lastUpdated ? ` Last checked ${new Date(lastUpdated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.` : ""}
           </p>
         </div>
-        <Link
-          href="/studio"
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-gradient-to-r from-purple-600 to-blue-600 text-white"
-        >
-          <Sparkles className="w-4 h-4 text-amber-300" /> New Surprise
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          {role === "venue_partner" && (
+            <Link
+              href="/theatre"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold border border-amber-400/30 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20"
+            >
+              Theatre Portal →
+            </Link>
+          )}
+          <Link
+            href="/studio"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-gradient-to-r from-purple-600 to-blue-600 text-white"
+          >
+            <Sparkles className="w-4 h-4 text-amber-300" /> New Surprise
+          </Link>
+        </div>
       </div>
 
       {errorMessage && (
@@ -427,6 +440,9 @@ export default function DashboardClient({ accountId, role, application }: Dashbo
                     {booking.venueName} • {booking.screenName} • {booking.slotDate} at{" "}
                     {booking.slotTime}
                   </p>
+                  <div className="mt-2">
+                    <BookingStatusTimeline status={booking.status} />
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3">
@@ -442,13 +458,22 @@ export default function DashboardClient({ accountId, role, application }: Dashbo
                   {booking.status !== "Rejected" && booking.status !== "Cancelled" && (
                     <>
                       {booking.status === "Payment Pending" && (
-                        <button
-                          onClick={() => void startPayment(booking)}
-                          disabled={payingBookingId === booking.id}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-50"
-                        >
-                          {payingBookingId === booking.id ? "Opening checkout…" : "Pay securely"}
-                        </button>
+                        PAYMENTS_ENABLED ? (
+                          <button
+                            onClick={() => void startPayment(booking)}
+                            disabled={payingBookingId === booking.id}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-50"
+                          >
+                            {payingBookingId === booking.id ? "Opening checkout…" : "Pay securely"}
+                          </button>
+                        ) : (
+                          <span
+                            title="Online Razorpay collection is paused"
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs bg-amber-500/10 border border-amber-400/20 text-amber-200"
+                          >
+                            Payments paused (slot held)
+                          </span>
+                        )
                       )}
                       {!["Confirmed", "Scheduled", "Completed"].includes(booking.status) && (
                         <button

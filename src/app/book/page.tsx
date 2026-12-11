@@ -34,6 +34,7 @@ function BookContent() {
   })();
   const [slotDate, setSlotDate] = useState(minimumSlotDate);
   const [slotTime, setSlotTime] = useState("");
+  const [slotStates, setSlotStates] = useState<Record<string, "pending" | "confirmed" | "blocked">>({});
   const [duration, setDuration] = useState(60);
   const [consent, setConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -115,6 +116,30 @@ function BookContent() {
       active = false;
     };
   }, [initialProjectId, initialVenueId, router]);
+
+  useEffect(() => {
+    if (!selectedScreen?.id || !slotDate || !isSupabaseConfigured()) {
+      setSlotStates({});
+      return;
+    }
+    let active = true;
+    void createClient()
+      .rpc("get_screen_slot_availability", {
+        p_screen_id: selectedScreen.id,
+        p_slot_date: slotDate,
+      })
+      .then(({ data, error }) => {
+        if (!active || error || !Array.isArray(data)) return;
+        const map: Record<string, "pending" | "confirmed" | "blocked"> = {};
+        for (const row of data as Array<{ slot_time: string; slot_state: "pending" | "confirmed" | "blocked" }>) {
+          map[row.slot_time] = row.slot_state;
+        }
+        setSlotStates(map);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedScreen?.id, slotDate]);
 
   useEffect(() => {
     if (!selectedVenue) return;
@@ -317,11 +342,38 @@ function BookContent() {
                 <label className="flex items-center gap-1.5 text-xs text-slate-400 mb-1.5">
                   <Clock className="w-3.5 h-3.5" /> Time Slot
                 </label>
+                <div className="flex flex-wrap gap-2 mb-2">
+                  {(selectedVenue.availableSlots.length > 0
+                    ? selectedVenue.availableSlots
+                    : ["11:30 AM Interval", "02:30 PM Matinee", "06:30 PM Prime", "09:45 PM Night"]
+                  ).map((slot) => {
+                    const state = slotStates[slot];
+                    const unavailable = Boolean(state);
+                    const selected = slotTime === slot;
+                    return (
+                      <button
+                        key={slot}
+                        type="button"
+                        disabled={unavailable}
+                        onClick={() => setSlotTime(slot)}
+                        className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+                          unavailable
+                            ? "cursor-not-allowed border-rose-500/20 bg-rose-500/10 text-rose-300/70 line-through"
+                            : selected
+                              ? "border-amber-400 bg-amber-400 text-slate-950"
+                              : "border-white/15 bg-black/40 text-slate-200 hover:border-amber-400/50"
+                        }`}
+                      >
+                        {slot}{state ? ` (${state})` : ""}
+                      </button>
+                    );
+                  })}
+                </div>
                 <input
                   type="text"
                   value={slotTime}
                   onChange={(e) => setSlotTime(e.target.value)}
-                  placeholder="e.g. 07:00 PM"
+                  placeholder="Select above or enter slot"
                   maxLength={64}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/15 text-sm text-white"
                 />

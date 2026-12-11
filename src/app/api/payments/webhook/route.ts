@@ -49,19 +49,39 @@ export async function POST(request: NextRequest) {
       const paymentEntity = event.payload?.payment?.entity;
       const orderId = paymentEntity?.order_id as string | undefined;
       const paymentId = paymentEntity?.id as string | undefined;
+      const amount = paymentEntity?.amount as number | undefined;
+      const currency = paymentEntity?.currency as string | undefined;
+
       if (orderId && paymentId) {
-        const { data: payment, error: paymentError } = await supabase
+        const { data: existingPayment, error: lookupError } = await supabase
           .from("payments")
-          .update({ razorpay_payment_id: paymentId, status: "captured" })
+          .select("id, booking_id, amount_inr, status")
           .eq("razorpay_order_id", orderId)
-          .select("booking_id")
           .maybeSingle();
-        if (paymentError) throw paymentError;
-        if (payment?.booking_id) {
+        if (lookupError) throw lookupError;
+
+        if (!existingPayment) {
+          return NextResponse.json({ error: "Payment record not found." }, { status: 404 });
+        }
+
+        if (currency !== "INR" || amount !== existingPayment.amount_inr * 100) {
+          console.error("Webhook amount or currency mismatch:", { orderId, amount, currency, expectedInr: existingPayment.amount_inr });
+          return NextResponse.json({ error: "Payment amount or currency mismatch." }, { status: 400 });
+        }
+
+        if (existingPayment.status !== "captured") {
+          const { error: paymentError } = await supabase
+            .from("payments")
+            .update({ razorpay_payment_id: paymentId, status: "captured" })
+            .eq("id", existingPayment.id);
+          if (paymentError) throw paymentError;
+        }
+
+        if (existingPayment.booking_id) {
           const { error: bookingError } = await supabase
             .from("bookings")
             .update({ status: "Confirmed" })
-            .eq("id", payment.booking_id)
+            .eq("id", existingPayment.booking_id)
             .eq("status", "Payment Pending");
           if (bookingError) throw bookingError;
         }

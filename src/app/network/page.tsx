@@ -1,34 +1,13 @@
 import { Activity, ArrowRight, Building2, CircleDollarSign, Clock3, LogIn } from "lucide-react";
 import DashboardRefreshControl from "@/components/DashboardRefreshControl";
 import { requireAccountRole } from "@/lib/auth/roles";
+import NetworkTables, {
+  type NetworkActivityRow,
+  type NetworkVenueApplicationRow,
+} from "./NetworkTables";
 
-interface NetworkActivity {
-  id: number;
-  user_id: string;
-  user_email: string;
-  full_name: string | null;
-  event_type: string;
-  booking_reference: string | null;
-  amount_inr: number | null;
-  created_at: string;
-}
-
-interface NetworkVenueApplication {
-  id: string;
-  business_name: string;
-  venue_name: string;
-  city: string;
-  state: string;
-  status: string;
-  created_at: string;
-}
-
-const EVENT_LABELS: Record<string, string> = {
-  sign_in_succeeded: "Signed in",
-  checkout_started: "Checkout started",
-  payment_cancelled: "Payment cancelled by user",
-  booking_cancelled: "Booking cancelled by customer",
-};
+type NetworkActivity = NetworkActivityRow;
+type NetworkVenueApplication = NetworkVenueApplicationRow;
 
 export default async function NetworkMonitorPage() {
   const { supabase } = await requireAccountRole(["network"]);
@@ -202,101 +181,11 @@ export default async function NetworkMonitorPage() {
         </div>
       </section>
 
-      <section id="partner-pipeline" className="glass-card scroll-mt-24 rounded-2xl p-6 space-y-4">
-        <div>
-          <h2 className="text-lg font-semibold">Theatre partner pipeline <span className="text-sm font-normal text-slate-400">({applicationsUnavailable ? "unavailable" : `${applications.length} latest`})</span></h2>
-          <p className="mt-1 text-xs text-slate-400">
-            Network operators can monitor applications. Only administrators can approve or reject them.
-          </p>
-        </div>
-        {applicationsUnavailable ? (
-          <div role="alert" className="rounded-xl border border-amber-400/20 bg-amber-400/5 p-4">
-            <p className="text-sm font-semibold text-amber-100">Partner applications are temporarily unavailable.</p>
-            <p className="mt-1 text-xs leading-5 text-slate-300">
-              The rest of the Network dashboard is available. An administrator must apply the pending database migration to restore this queue.
-            </p>
-          </div>
-        ) : applications.length === 0 ? (
-          <p className="text-sm text-slate-400">No theatre applications have been submitted.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-white/10 text-xs text-slate-400">
-                  <th className="pb-3 pr-4">Theatre</th>
-                  <th className="pb-3 pr-4">Business</th>
-                  <th className="pb-3 pr-4">Location</th>
-                  <th className="pb-3 pr-4">Submitted</th>
-                  <th className="pb-3">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/5">
-                {applications.map((application) => (
-                  <tr key={application.id}>
-                    <td className="py-3 pr-4 text-white">{application.venue_name}</td>
-                    <td className="py-3 pr-4 text-slate-300">{application.business_name}</td>
-                    <td className="py-3 pr-4 text-slate-300">{application.city}, {application.state}</td>
-                    <td className="py-3 pr-4 whitespace-nowrap text-slate-400">
-                      {new Date(application.created_at).toLocaleDateString()}
-                    </td>
-                    <td className="py-3 capitalize text-slate-200">{application.status.replace("_", " ")}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      <section id="recent-activity" className="glass-card scroll-mt-24 rounded-2xl p-6 space-y-4">
-        <div>
-          <h2 className="text-lg font-semibold">Recent activity</h2>
-          <p className="mt-1 text-xs text-slate-400">
-            Activity records are append-only. A cancellation records the customer action; it does not confirm a gateway refund.
-          </p>
-        </div>
-        {events.length === 0 ? (
-          <p className="text-sm text-slate-400">No activity has been recorded yet.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-white/10 text-xs text-slate-400">
-                  <th className="pb-3 pr-4">Time</th>
-                  <th className="pb-3 pr-4">Account</th>
-                  <th className="pb-3 pr-4">Event</th>
-                  <th className="pb-3 pr-4">Booking reference</th>
-                  <th className="pb-3">Amount</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/5">
-                {events.map((event) => (
-                  <tr key={event.id}>
-                    <td className="py-3 pr-4 whitespace-nowrap text-slate-300">
-                      {new Date(event.created_at).toLocaleString()}
-                    </td>
-                    <td className="py-3 pr-4">
-                      <p className="text-white">{event.full_name || "Customer"}</p>
-                      <p className="text-xs text-slate-400">{event.user_email}</p>
-                    </td>
-                    <td className="py-3 pr-4 text-slate-200">
-                      {EVENT_LABELS[event.event_type] || "Account activity"}
-                    </td>
-                    <td className="py-3 pr-4 font-mono text-xs text-amber-300">
-                      {event.booking_reference || "—"}
-                    </td>
-                    <td className="py-3 text-slate-200">
-                      {event.amount_inr === null
-                        ? "—"
-                        : `₹${event.amount_inr.toLocaleString("en-IN")}`}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      <NetworkTables
+        applications={applications}
+        applicationsUnavailable={applicationsUnavailable}
+        events={events}
+      />
     </div>
   );
 }

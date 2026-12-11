@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Building2, FileText, ShieldCheck, Users } from "lucide-react";
+import { Building2, Download, FileText, Search, ShieldCheck, Users } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 export interface AdminAccount {
@@ -106,12 +106,63 @@ export default function AdminConsole({
   const [pendingApplicationId, setPendingApplicationId] = useState<string | null>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [appStatusFilter, setAppStatusFilter] = useState<"all" | "pending_review" | "approved" | "rejected">("all");
+  const [bookingStatusFilter, setBookingStatusFilter] = useState<string>("all");
   const accountEmailById = new Map(accounts.map((account) => [account.id, account.email]));
   const pendingApplications = applications.filter((application) => application.status === "pending_review").length;
   const activePartnerVenues = venues.filter((venue) => venue.isActive && !venue.isDemo).length;
   const bookingsNeedingAttention = bookings.filter((booking) =>
     ["Pending Review", "Awaiting Venue Confirmation"].includes(booking.status),
   ).length;
+  const capturedRevenueInr = payments
+    .filter((payment) => payment.status === "captured")
+    .reduce((sum, payment) => sum + payment.amountInr, 0);
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredApplications = applications.filter((application) => {
+    if (appStatusFilter !== "all" && application.status !== appStatusFilter) return false;
+    if (!normalizedQuery) return true;
+    return [application.venueName, application.businessName, application.ownerEmail, application.address]
+      .join(" ")
+      .toLowerCase()
+      .includes(normalizedQuery);
+  });
+  const filteredAccounts = normalizedQuery
+    ? accounts.filter((account) =>
+        [account.fullName, account.email, account.city, account.role].join(" ").toLowerCase().includes(normalizedQuery),
+      )
+    : accounts;
+  const filteredBookings = bookings.filter((booking) => {
+    if (bookingStatusFilter !== "all" && booking.status !== bookingStatusFilter) return false;
+    if (!normalizedQuery) return true;
+    const customerEmail = accountEmailById.get(booking.userId) || "";
+    return [booking.bookingReference, customerEmail, booking.slotDate, booking.status]
+      .join(" ")
+      .toLowerCase()
+      .includes(normalizedQuery);
+  });
+
+  const exportBookingsCsv = () => {
+    const header = ["Reference", "Customer", "Slot Date", "Slot Time", "Amount INR", "Status"];
+    const rows = filteredBookings.map((b) => [
+      b.bookingReference,
+      accountEmailById.get(b.userId) || "",
+      b.slotDate,
+      b.slotTime,
+      String(b.totalAmountInr),
+      b.status,
+    ]);
+    const csv = [header, ...rows]
+      .map((cols) => cols.map((c) => `"${c.replace(/"/g, '""')}"`).join(","))
+      .join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `surprizo-bookings-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   const updateRole = async (userId: string, role: string) => {
     setPendingUserId(userId);
@@ -231,16 +282,52 @@ export default function AdminConsole({
         ))}
       </div>
 
+      <div className="glass-card flex flex-col gap-3 rounded-2xl border border-white/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            placeholder="Search applications, accounts, emails, or cities…"
+            aria-label="Search admin console"
+            className="w-full rounded-xl border border-white/10 bg-slate-950/70 py-2 pl-9 pr-3 text-sm text-white placeholder:text-slate-500 outline-none focus:border-amber-400/60"
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="rounded-xl border border-emerald-400/20 bg-emerald-500/10 px-3 py-2 font-semibold text-emerald-200">
+            Captured Revenue: ₹{capturedRevenueInr.toLocaleString("en-IN")}
+          </span>
+          {(["all", "pending_review", "approved", "rejected"] as const).map((status) => (
+            <button
+              key={status}
+              type="button"
+              onClick={() => setAppStatusFilter(status)}
+              className={`rounded-xl px-3 py-2 font-medium capitalize transition ${
+                appStatusFilter === status
+                  ? "bg-amber-400 text-slate-950"
+                  : "border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
+              }`}
+            >
+              {status.replace("_", " ")}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <section id="theatre-applications" className="glass-card scroll-mt-24 rounded-2xl p-6 space-y-4">
         <div className="flex items-center gap-2">
           <Building2 className="h-5 w-5 text-amber-300" />
-          <h2 className="text-lg font-semibold">Theatre applications ({applications.length})</h2>
+          <h2 className="text-lg font-semibold">
+            Theatre applications ({filteredApplications.length}
+            {filteredApplications.length !== applications.length ? ` of ${applications.length}` : ""})
+          </h2>
         </div>
-        {applications.length === 0 ? (
-          <p className="text-sm text-slate-400">No theatre applications have been submitted.</p>
+        {filteredApplications.length === 0 ? (
+          <p className="text-sm text-slate-400">No matching theatre applications.</p>
         ) : (
           <div className="space-y-4">
-            {applications.map((application) => (
+            {filteredApplications.map((application) => (
               <article key={application.id} className="rounded-xl border border-white/10 bg-black/20 p-5 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
@@ -348,7 +435,7 @@ export default function AdminConsole({
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
-                {accounts.map((account) => (
+                {filteredAccounts.map((account) => (
                   <tr key={account.id}>
                     <td className="py-3 pr-4 text-white">{account.fullName || "—"}</td>
                     <td className="py-3 pr-4 text-slate-300">{account.email}</td>
@@ -413,12 +500,43 @@ export default function AdminConsole({
       </section>
 
       <section id="booking-records" className="glass-card scroll-mt-24 rounded-2xl p-6 space-y-4">
-        <div className="flex items-center gap-2">
-          <ShieldCheck className="w-5 h-5 text-amber-300" />
-          <h2 className="text-lg font-semibold">Bookings ({bookings.length})</h2>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-5 h-5 text-amber-300" />
+            <h2 className="text-lg font-semibold">
+              Bookings ({filteredBookings.length}
+              {filteredBookings.length !== bookings.length ? ` of ${bookings.length}` : ""})
+            </h2>
+          </div>
+          {bookings.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={bookingStatusFilter}
+                onChange={(e) => setBookingStatusFilter(e.target.value)}
+                aria-label="Filter bookings by status"
+                className="rounded-lg border border-white/15 bg-slate-950 px-3 py-1.5 text-xs text-white"
+              >
+                <option value="all">All statuses</option>
+                <option value="Pending Review">Pending Review</option>
+                <option value="Awaiting Venue Confirmation">Awaiting Venue Confirmation</option>
+                <option value="Payment Pending">Payment Pending</option>
+                <option value="Confirmed">Confirmed</option>
+                <option value="Completed">Completed</option>
+                <option value="Rejected">Rejected</option>
+              </select>
+              <button
+                type="button"
+                onClick={exportBookingsCsv}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-white/10"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export CSV
+              </button>
+            </div>
+          )}
         </div>
-        {bookings.length === 0 ? (
-          <p className="text-sm text-slate-400">No database bookings yet.</p>
+        {filteredBookings.length === 0 ? (
+          <p className="text-sm text-slate-400">No matching bookings.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
@@ -432,7 +550,7 @@ export default function AdminConsole({
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
-                {bookings.map((booking) => (
+                {filteredBookings.map((booking) => (
                   <tr key={booking.id}>
                     <td className="py-3 pr-4 font-mono text-xs text-amber-300">
                       {booking.bookingReference}

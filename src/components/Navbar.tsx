@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -12,7 +12,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 
 interface NavigationLink {
   href: string;
@@ -33,12 +33,18 @@ const PUBLIC_LINKS: NavigationLink[] = [
   { href: "/book", label: "Book Screen" },
 ];
 
-const PORTAL_LINKS: NavigationLink[] = [
-  { href: "/dashboard", label: "Customer Dashboard" },
-  { href: "/enterprise", label: "Enterprise Command" },
-  { href: "/admin", label: "Admin Dashboard" },
-  { href: "/network", label: "Network Monitor" },
+const PORTAL_LINKS: Array<NavigationLink & { roles: string[] }> = [
+  { href: "/dashboard", label: "Customer Dashboard", roles: ["customer", "venue_partner", "network", "admin"] },
+  { href: "/enterprise", label: "Enterprise Command", roles: ["customer", "venue_partner", "network", "admin"] },
+  { href: "/admin", label: "Admin Dashboard", roles: ["admin"] },
+  { href: "/network", label: "Network Monitor", roles: ["network", "admin"] },
 ];
+
+function getDefaultPortalForRole(role: string | null): { href: string; label: string } {
+  if (role === "admin") return { href: "/admin", label: "Admin Console" };
+  if (role === "network") return { href: "/network", label: "Network Monitor" };
+  return { href: "/dashboard", label: "Dashboard" };
+}
 
 function getPortalNavigation(pathname: string): PortalNavigation | null {
   if (pathname.startsWith("/admin")) {
@@ -94,10 +100,64 @@ const idleLinkClass =
 export function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
+  const portalsMenuRef = useRef<HTMLDetailsElement>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
+  const [isSignedIn, setIsSignedIn] = useState(false);
+  const [userRole, setUserRole] = useState<string | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const portal = getPortalNavigation(pathname);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured()) {
+      setAuthChecked(true);
+      return;
+    }
+    const supabase = createClient();
+    let active = true;
+
+    const loadAuthAndRole = async (userId: string | null) => {
+      if (!active) return;
+      if (!userId) {
+        setIsSignedIn(false);
+        setUserRole(null);
+        setAuthChecked(true);
+        return;
+      }
+      setIsSignedIn(true);
+      const { data: profileData } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", userId)
+        .maybeSingle();
+      if (!active) return;
+      setUserRole(profileData?.role || "customer");
+      setAuthChecked(true);
+    };
+
+    void supabase.auth.getUser().then(({ data }) => {
+      void loadAuthAndRole(data.user?.id ?? null);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      void loadAuthAndRole(session?.user?.id ?? null);
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [pathname]);
+
+  useEffect(() => {
+    if (portalsMenuRef.current) {
+      portalsMenuRef.current.open = false;
+    }
+    setMobileOpen(false);
+  }, [pathname]);
 
   if (pathname.startsWith("/auth")) return null;
 
@@ -108,11 +168,14 @@ export function Navbar() {
     setSigningOut(true);
     setSignOutError(null);
     try {
+      await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
       const { error } = await createClient().auth.signOut();
       if (error) {
         setSignOutError(`Unable to sign out: ${error.message}`);
         return;
       }
+      setIsSignedIn(false);
+      setMobileOpen(false);
       router.replace("/auth");
       router.refresh();
     } catch (error) {
@@ -123,6 +186,12 @@ export function Navbar() {
       setSigningOut(false);
     }
   };
+
+  const showAuthenticatedActions = Boolean(portal) || isSignedIn;
+  const primaryPortal = getDefaultPortalForRole(userRole);
+  const visiblePortalLinks = PORTAL_LINKS.filter((link) =>
+    userRole ? link.roles.includes(userRole) : link.roles.includes("customer"),
+  );
 
   const navigationLinks = portal?.links || PUBLIC_LINKS;
 
@@ -169,15 +238,18 @@ export function Navbar() {
             </Link>
           ))}
           {!portal && (
-            <details className="relative">
+            <details ref={portalsMenuRef} className="relative">
               <summary className="flex cursor-pointer list-none items-center gap-1 rounded-lg px-3.5 py-2 text-sm font-medium text-slate-300 transition hover:bg-white/5 hover:text-white">
                 Portals <ChevronDown className="h-4 w-4" />
               </summary>
               <div className="absolute right-0 mt-2 min-w-48 rounded-xl border border-white/10 bg-[#0b0f1c] p-1.5 shadow-xl">
-                {PORTAL_LINKS.map((link) => (
+                {visiblePortalLinks.map((link) => (
                   <Link
                     key={link.href}
                     href={link.href}
+                    onClick={() => {
+                      if (portalsMenuRef.current) portalsMenuRef.current.open = false;
+                    }}
                     className="block rounded-lg px-3 py-2.5 text-sm text-slate-300 transition hover:bg-white/10 hover:text-white"
                   >
                     {link.label}
@@ -189,9 +261,17 @@ export function Navbar() {
         </nav>
 
         <div className="hidden items-center gap-3 lg:flex">
-          {portal ? (
+          {showAuthenticatedActions ? (
             <>
-              {portal.accent === "purple" ? (
+              {!portal ? (
+                <Link
+                  href={primaryPortal.href}
+                  className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-200 transition hover:bg-white/5 hover:text-white"
+                >
+                  <LayoutDashboard className="h-4 w-4 text-purple-300" />
+                  {primaryPortal.label}
+                </Link>
+              ) : portal.accent === "purple" ? (
                 <Link
                   href="/studio"
                   className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 to-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-purple-500/25 transition hover:from-purple-500 hover:to-blue-500"
@@ -219,12 +299,14 @@ export function Navbar() {
             </>
           ) : (
             <>
-              <Link
-                href="/auth"
-                className="rounded-lg px-3 py-2 text-sm font-medium text-slate-300 transition hover:bg-white/5 hover:text-white"
-              >
-                Sign In / Sign Up
-              </Link>
+              {authChecked && (
+                <Link
+                  href="/auth"
+                  className="rounded-lg px-3 py-2 text-sm font-medium text-slate-300 transition hover:bg-white/5 hover:text-white"
+                >
+                  Sign In / Sign Up
+                </Link>
+              )}
               <Link
                 href="/studio"
                 className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 to-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-purple-500/25 transition hover:from-purple-500 hover:to-blue-500"
@@ -275,7 +357,7 @@ export function Navbar() {
               <p className="px-3.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 Portals
               </p>
-              {PORTAL_LINKS.map((link) => (
+              {visiblePortalLinks.map((link) => (
                 <Link
                   key={link.href}
                   href={link.href}
@@ -288,14 +370,16 @@ export function Navbar() {
             </div>
           )}
           <div className="flex flex-col gap-2 border-t border-white/10 pt-3">
-            {portal ? (
+            {showAuthenticatedActions ? (
               <>
                 <Link
-                  href={portal.accent === "purple" ? "/studio" : "/home"}
+                  href={!portal ? primaryPortal.href : portal.accent === "purple" ? "/studio" : "/home"}
                   onClick={() => setMobileOpen(false)}
                   className="flex items-center justify-center gap-2 rounded-xl border border-white/15 px-4 py-2.5 text-sm font-medium text-slate-200"
                 >
-                  {portal.accent === "purple" ? (
+                  {!portal ? (
+                    <><LayoutDashboard className="h-4 w-4 text-purple-300" /> {primaryPortal.label}</>
+                  ) : portal.accent === "purple" ? (
                     <><Sparkles className="h-4 w-4 text-amber-300" /> Create Surprise</>
                   ) : "Public Site"}
                 </Link>
@@ -311,13 +395,15 @@ export function Navbar() {
               </>
             ) : (
               <>
-                <Link
-                  href="/auth"
-                  onClick={() => setMobileOpen(false)}
-                  className="flex items-center justify-center gap-2 rounded-xl border border-white/15 px-4 py-2.5 text-sm font-medium text-slate-200"
-                >
-                  <LayoutDashboard className="h-4 w-4" /> Sign In / Sign Up
-                </Link>
+                {authChecked && (
+                  <Link
+                    href="/auth"
+                    onClick={() => setMobileOpen(false)}
+                    className="flex items-center justify-center gap-2 rounded-xl border border-white/15 px-4 py-2.5 text-sm font-medium text-slate-200"
+                  >
+                    <LayoutDashboard className="h-4 w-4" /> Sign In / Sign Up
+                  </Link>
+                )}
                 <Link
                   href="/studio"
                   onClick={() => setMobileOpen(false)}

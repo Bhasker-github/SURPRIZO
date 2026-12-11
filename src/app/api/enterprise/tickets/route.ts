@@ -22,7 +22,10 @@ export async function GET() {
     .select("*")
     .order("created_at", { ascending: false });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error("Unable to load support tickets:", error);
+    return NextResponse.json({ error: "Unable to load support tickets." }, { status: 500 });
+  }
   return NextResponse.json({ tickets: data || [] });
 }
 
@@ -49,7 +52,10 @@ export async function POST(req: NextRequest) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error("Unable to create support ticket:", error);
+    return NextResponse.json({ error: "Unable to create support ticket." }, { status: 500 });
+  }
 
   await writeAuditLog({
     req,

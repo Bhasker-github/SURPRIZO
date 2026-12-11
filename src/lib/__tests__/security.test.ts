@@ -1,7 +1,16 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import { hasEnterprisePermission, ENTERPRISE_ROLE_PERMISSIONS } from "../auth/rbac.ts";
 import { checkRateLimit } from "../security/rate-limit.ts";
+
+function verifyRazorpayHmac(payload: string, secret: string, signatureHex: string): boolean {
+  if (!/^[a-f\d]{64}$/i.test(signatureHex)) return false;
+  const expected = crypto.createHmac("sha256", secret).update(payload).digest("hex");
+  const suppliedBuf = Buffer.from(signatureHex, "hex");
+  const expectedBuf = Buffer.from(expected, "hex");
+  return suppliedBuf.length === expectedBuf.length && crypto.timingSafeEqual(suppliedBuf, expectedBuf);
+}
 
 describe("Enterprise RBAC permissions", () => {
   it("grants super_admin full permissions including settings:write and roles:write", () => {
@@ -38,5 +47,17 @@ describe("Rate limiter", () => {
     assert.equal(second.remaining, 0);
     assert.equal(third.allowed, false);
     assert.equal(third.remaining, 0);
+  });
+});
+
+describe("Razorpay HMAC signature verification", () => {
+  it("accepts a valid SHA-256 HMAC signature and rejects tampered payloads or invalid hex", () => {
+    const secret = "test_webhook_secret_123";
+    const body = JSON.stringify({ event: "payment.captured", payload: { payment: { entity: { amount: 590000, currency: "INR" } } } });
+    const validSig = crypto.createHmac("sha256", secret).update(body).digest("hex");
+
+    assert.equal(verifyRazorpayHmac(body, secret, validSig), true);
+    assert.equal(verifyRazorpayHmac(`${body} `, secret, validSig), false);
+    assert.equal(verifyRazorpayHmac(body, secret, "invalid-signature"), false);
   });
 });

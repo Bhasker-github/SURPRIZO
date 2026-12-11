@@ -106,6 +106,7 @@ export function Navbar() {
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [isSignedIn, setIsSignedIn] = useState(false);
   const [userRole, setUserRole] = useState<string | null>(null);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const portal = getPortalNavigation(pathname);
 
@@ -117,15 +118,17 @@ export function Navbar() {
     const supabase = createClient();
     let active = true;
 
-    const loadAuthAndRole = async (userId: string | null) => {
+    const loadAuthAndRole = async (userId: string | null, email: string | null) => {
       if (!active) return;
       if (!userId) {
         setIsSignedIn(false);
         setUserRole(null);
+        setUserEmail(null);
         setAuthChecked(true);
         return;
       }
       setIsSignedIn(true);
+      setUserEmail(email);
       const { data: profileData } = await supabase
         .from("profiles")
         .select("role")
@@ -137,13 +140,13 @@ export function Navbar() {
     };
 
     void supabase.auth.getUser().then(({ data }) => {
-      void loadAuthAndRole(data.user?.id ?? null);
+      void loadAuthAndRole(data.user?.id ?? null, data.user?.email ?? null);
     });
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
-      void loadAuthAndRole(session?.user?.id ?? null);
+      void loadAuthAndRole(session?.user?.id ?? null, session?.user?.email ?? null);
     });
 
     return () => {
@@ -286,6 +289,18 @@ export function Navbar() {
                 >
                   Public Site
                 </Link>
+              )}
+              {userEmail && (
+                <div className="hidden xl:flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs">
+                  <span className="max-w-[140px] truncate text-slate-300" title={userEmail}>
+                    {userEmail}
+                  </span>
+                  {userRole && (
+                    <span className="rounded-md bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-purple-200">
+                      {userRole.replace("_", " ")}
+                    </span>
+                  )}
+                </div>
               )}
               <button
                 type="button"

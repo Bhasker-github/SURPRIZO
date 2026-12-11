@@ -24,8 +24,21 @@ export async function POST(req: NextRequest) {
   }
 
   const { ipAddress, userAgent, deviceDetails } = extractRequestContext(req);
-  const rl = checkRateLimit(`surprizo-login:${ipAddress}`, 15, 60_000);
-  if (!rl.allowed) {
+  const supabase = await createServerSupabaseClient();
+
+  let rateLimited = false;
+  const { data: withinDbLimit, error: dbLimitError } = await supabase.rpc(
+    "consume_login_rate_limit",
+    { p_ip_address: ipAddress, p_max_attempts: 15, p_window_seconds: 60 }
+  );
+  if (!dbLimitError && typeof withinDbLimit === "boolean") {
+    rateLimited = !withinDbLimit;
+  } else {
+    const rl = checkRateLimit(`surprizo-login:${ipAddress}`, 15, 60_000);
+    rateLimited = !rl.allowed;
+  }
+
+  if (rateLimited) {
     return NextResponse.json(
       { error: "Too many sign-in attempts. Please wait 1 minute." },
       { status: 429 }
@@ -38,7 +51,6 @@ export async function POST(req: NextRequest) {
   }
 
   const email = parsed.data.email.trim().toLowerCase();
-  const supabase = await createServerSupabaseClient();
 
   const { data: profile, error: profileError } = await supabase
     .from("profiles")

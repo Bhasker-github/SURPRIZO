@@ -64,6 +64,9 @@ The first page is the sign-in/sign-up screen. All application pages require a Su
    - `20261203050000_venue_partner_onboarding.sql`
    - `20261209033000_fix_network_application_queue_ambiguity.sql`
    - `20261211010000_repair_customer_profiles.sql`
+   - `20261212000000_login_rate_limit.sql`
+   - `20261212010000_theatre_owner_slots_notifications.sql`
+   - `20261212020000_venue_application_approval_audit.sql`
    These migrations seed the sample catalog, set read policies, create private storage buckets, install authenticated booking/payment workflows, and add theatre-partner application and admin review functions.
 4. For the optional Enterprise Command Center, login lockout tracking, audit logs, session tracking, and helpdesk tables, also run `supabase/enterprise_upgrade.sql`.
 5. Add your Supabase Project URL and Anon Key to `.env.local`. Never expose a Service Role Key in browser code.
@@ -102,6 +105,18 @@ WHERE lower(email) = lower('you@example.com');
 Use inboxes you control, and create/invite each staff account in Supabase Authentication before assigning its role. An existing Admin can assign Network access in the Admin Console. Venue Partner access is granted only by approving a theatre application; for initial Admin or Network provisioning, update the matching profile role in the SQL Editor.
 
 After adding `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in Vercel Project Settings, redeploy. Without Supabase, catalog and protected account workflows are unavailable.
+
+### Staging end-to-end tests
+
+The Playwright suite exercises sign-in/out, role routing, theatre application review, booking conflicts, venue decisions, slot blocking, notifications, and booking timelines against Supabase. It creates and deletes disposable staging accounts and records.
+
+1. Apply the migrations above to a dedicated staging Supabase project and configure `.env.local` with that project's URL, anon key, and service-role key. Never point this suite at production.
+2. Set `E2E_STAGING_PROJECT_REF` to the staging project's project ref and `E2E_PRODUCTION_PROJECT_REF` to the production project's ref.
+3. Set `E2E_ALLOW_STAGING_MUTATIONS=I_UNDERSTAND_E2E_CREATES_AND_DELETES_STAGING_DATA`.
+4. Set `E2E_BASE_URL` to the local app (`http://localhost:3000`) or the staging deployment URL. For a remote deployment, also set `E2E_STAGING_APP_HOST` and `E2E_PRODUCTION_APP_HOST` to the corresponding hostnames.
+5. Run `npx playwright install chromium` once and `npm run test:e2e`.
+
+The test runner refuses to mutate data unless the configured Supabase URL matches the staging ref, the production ref differs, the explicit confirmation is set, and any remote app host matches its staging allow-list. Keep all keys in local environment files, not source control.
 
 ## 3. Razorpay Integration
 

@@ -1,5 +1,6 @@
 import AdminConsole, {
   AdminAccount,
+  AdminApplicationAuditRow,
   AdminBooking,
   AdminPayment,
   AdminProject,
@@ -11,7 +12,7 @@ import { requireAccountRole } from "@/lib/auth/roles";
 
 export default async function AdminDashboardPage() {
   const { supabase, profile } = await requireAccountRole(["admin"]);
-  const [accountsResult, bookingsResult, paymentsResult, projectsResult, venuesResult, applicationsResult] = await Promise.all([
+  const [accountsResult, bookingsResult, paymentsResult, projectsResult, venuesResult, applicationsResult, applicationAuditResult] = await Promise.all([
     supabase
       .from("profiles")
       .select("id, email, full_name, phone, city, role, created_at")
@@ -41,6 +42,11 @@ export default async function AdminDashboardPage() {
       .select("id, user_id, business_name, legal_name, gstin, venue_name, address_line, area, city, state, postal_code, owner_name, owner_email, owner_phone, screen_details, document_paths, status, review_note, created_at")
       .order("created_at", { ascending: false })
       .limit(200),
+    supabase
+      .from("venue_partner_application_audit")
+      .select("id, application_id, venue_name, business_name, decision, review_note, reviewer_id, reviewer_email, reviewer_name, reviewed_at")
+      .order("reviewed_at", { ascending: false })
+      .limit(200),
   ]);
 
   if (accountsResult.error) {
@@ -60,6 +66,9 @@ export default async function AdminDashboardPage() {
   }
   if (applicationsResult.error) {
     throw new Error(`Unable to load theatre applications: ${applicationsResult.error.message}`);
+  }
+  if (applicationAuditResult.error) {
+    throw new Error(`Unable to load theatre application audit history: ${applicationAuditResult.error.message}`);
   }
 
   const accounts: AdminAccount[] = (accountsResult.data || []).map((account) => ({
@@ -151,6 +160,18 @@ export default async function AdminDashboardPage() {
     reviewNote: application.review_note || "",
     createdAt: application.created_at,
   }));
+  const applicationAudit: AdminApplicationAuditRow[] = (applicationAuditResult.data || []).map((review) => ({
+    id: review.id,
+    applicationId: review.application_id,
+    venueName: review.venue_name,
+    businessName: review.business_name,
+    decision: review.decision,
+    reviewNote: review.review_note || "",
+    reviewerId: review.reviewer_id,
+    reviewerEmail: review.reviewer_email || "",
+    reviewerName: review.reviewer_name || "",
+    reviewedAt: review.reviewed_at,
+  }));
   const pendingApplicationCount = applications.filter(
     (application) => application.status === "pending_review",
   ).length;
@@ -195,6 +216,7 @@ export default async function AdminDashboardPage() {
         projects={projects}
         venues={venues}
         applications={applications}
+        applicationAudit={applicationAudit}
         currentAdminId={profile.id}
       />
     </div>

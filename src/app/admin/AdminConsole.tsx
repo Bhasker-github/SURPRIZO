@@ -79,6 +79,19 @@ export interface AdminVenueApplication {
   createdAt: string;
 }
 
+export interface AdminApplicationAuditRow {
+  id: string;
+  applicationId: string;
+  venueName: string;
+  businessName: string;
+  decision: "approved" | "rejected";
+  reviewNote: string;
+  reviewerId: string | null;
+  reviewerEmail: string;
+  reviewerName: string;
+  reviewedAt: string;
+}
+
 interface AdminConsoleProps {
   accounts: AdminAccount[];
   bookings: AdminBooking[];
@@ -86,6 +99,7 @@ interface AdminConsoleProps {
   projects: AdminProject[];
   venues: AdminVenue[];
   applications: AdminVenueApplication[];
+  applicationAudit: AdminApplicationAuditRow[];
   currentAdminId: string;
 }
 
@@ -98,6 +112,7 @@ export default function AdminConsole({
   projects,
   venues,
   applications,
+  applicationAudit,
   currentAdminId,
 }: AdminConsoleProps) {
   const router = useRouter();
@@ -662,6 +677,59 @@ export default function AdminConsole({
           </div>
         )}
       </section>
+
+      <section id="application-audit" className="glass-card scroll-mt-24 rounded-2xl p-6 space-y-4">
+        <div>
+          <h2 className="text-lg font-semibold">Theatre application decision history ({applicationAudit.length})</h2>
+          <p className="mt-1 text-xs text-slate-400">
+            Past approval decisions, including the reviewer and any recorded reason.
+          </p>
+        </div>
+        {applicationAudit.length === 0 ? (
+          <p className="text-sm text-slate-400">No reviewed theatre applications yet.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-white/10 text-xs text-slate-400">
+                  <th className="pb-3 pr-4">Venue / business</th>
+                  <th className="pb-3 pr-4">Decision</th>
+                  <th className="pb-3 pr-4">Reviewer</th>
+                  <th className="pb-3 pr-4">Timestamp</th>
+                  <th className="pb-3">Reason</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/5">
+                {applicationAudit.map((review) => (
+                  <tr key={review.id}>
+                    <td className="py-3 pr-4 text-slate-200">
+                      <p>{review.venueName}</p>
+                      <p className="mt-1 text-xs text-slate-500">{review.businessName}</p>
+                    </td>
+                    <td className="py-3 pr-4">
+                      <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                        review.decision === "approved"
+                          ? "bg-emerald-500/15 text-emerald-200"
+                          : "bg-rose-500/15 text-rose-200"
+                      }`}>
+                        {review.decision}
+                      </span>
+                    </td>
+                    <td className="py-3 pr-4 text-slate-300">
+                      {review.reviewerName || review.reviewerEmail || review.reviewerId || "Unavailable"}
+                    </td>
+                    <td className="py-3 pr-4 whitespace-nowrap text-slate-300">
+                      {new Date(review.reviewedAt).toLocaleString()}
+                    </td>
+                    <td className="py-3 text-slate-300">{review.reviewNote || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
       {previewDoc && (
         <div
           role="dialog"

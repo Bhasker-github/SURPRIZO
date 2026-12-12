@@ -12,9 +12,6 @@ const loginSchema = z.object({
   rememberMe: z.boolean().optional().default(false),
 });
 
-const MAX_FAILED_ATTEMPTS = 5;
-const LOCKOUT_MINUTES = 15;
-
 export async function POST(req: NextRequest) {
   if (!isSupabaseConfigured()) {
     return NextResponse.json(
@@ -52,21 +49,61 @@ export async function POST(req: NextRequest) {
 
   const email = parsed.data.email.trim().toLowerCase();
 
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email,
+    password: parsed.data.password,
+  });
+
+  if (error || !data.user) {
+    await writeAuditLog({
+      req,
+      userId: null,
+      actorEmail: email,
+      action: "FAILED_LOGIN",
+      moduleName: "Authentication",
+      newValue: { reason: error?.message || "Invalid credentials" },
+    });
+
+    return NextResponse.json(
+      { error: "Email or password is incorrect. Please try again." },
+      { status: 401 }
+    );
+  }
+
   const { data: profile, error: profileError } = await supabase
     .from("profiles")
-    .select("id, role, failed_login_attempts, locked_until, status")
-    .eq("email", email)
+    .select("id, role, locked_until, status")
+    .eq("id", data.user.id)
     .maybeSingle();
 
   if (profileError) {
-    console.error("Unable to load login profile and lockout state.", profileError);
+    console.error("Unable to load authenticated login profile.", profileError);
+    const { error: signOutError } = await supabase.auth.signOut();
+    if (signOutError) {
+      console.error("Unable to clear the session after a profile lookup failure.", signOutError);
+    }
     return NextResponse.json(
       { error: "Account service is temporarily unavailable. Please try again." },
       { status: 503 }
     );
   }
 
-  if (profile?.locked_until && new Date(profile.locked_until) > new Date()) {
+  if (!profile) {
+    const { error: signOutError } = await supabase.auth.signOut();
+    if (signOutError) {
+      console.error("Unable to clear the session for an account without a profile.", signOutError);
+    }
+    return NextResponse.json(
+      { error: "Your account profile is not ready yet. Please try again or contact support." },
+      { status: 409 }
+    );
+  }
+
+  if (profile.locked_until && new Date(profile.locked_until) > new Date()) {
+    const { error: signOutError } = await supabase.auth.signOut();
+    if (signOutError) {
+      console.error("Unable to clear the session for a locked account.", signOutError);
+    }
     await writeAuditLog({
       req,
       userId: profile.id,
@@ -81,54 +118,12 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (profile?.status === "inactive") {
-    return NextResponse.json({ error: "Account is deactivated." }, { status: 403 });
-  }
-
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email,
-    password: parsed.data.password,
-  });
-
-  if (error || !data.user) {
-    if (profile) {
-      const nextAttempts = (profile.failed_login_attempts || 0) + 1;
-      const shouldLock = nextAttempts >= MAX_FAILED_ATTEMPTS;
-      const { error: lockoutUpdateError } = await supabase
-        .from("profiles")
-        .update({
-          failed_login_attempts: nextAttempts,
-          locked_until: shouldLock
-            ? new Date(Date.now() + LOCKOUT_MINUTES * 60_000).toISOString()
-            : null,
-        })
-        .eq("id", profile.id);
-      if (lockoutUpdateError) {
-        console.error("Unable to persist failed login attempt.", lockoutUpdateError);
-      }
+  if (profile.status === "inactive") {
+    const { error: signOutError } = await supabase.auth.signOut();
+    if (signOutError) {
+      console.error("Unable to clear the session for a deactivated account.", signOutError);
     }
-
-    await writeAuditLog({
-      req,
-      userId: profile?.id ?? null,
-      actorEmail: email,
-      action: "FAILED_LOGIN",
-      moduleName: "Authentication",
-      newValue: { reason: error?.message || "Invalid credentials" },
-    });
-
-    return NextResponse.json(
-      { error: "Email or password is incorrect. Please try again." },
-      { status: 401 }
-    );
-  }
-
-  if (!profile) {
-    await supabase.auth.signOut();
-    return NextResponse.json(
-      { error: "Your account profile is not ready yet. Please try again or contact support." },
-      { status: 409 }
-    );
+    return NextResponse.json({ error: "Account is deactivated." }, { status: 403 });
   }
 
   const { error: loginUpdateError } = await supabase
